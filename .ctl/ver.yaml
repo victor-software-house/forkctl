@@ -16,7 +16,7 @@ patterns:
     match: 'forkctl.git//tasks/fork?ref=v{version}"'
     occurrences: once
   task:
-    match: '"github:victor-software-house/forkctl" = "{version}"'
+    match: '"packslip:victor-software-house/forkctl" = "{version}"'
     occurrences: once
   skill:
     match: "version: {version}"

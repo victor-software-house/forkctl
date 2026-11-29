@@ -19,6 +19,19 @@ queue:
       - The next release publishes five tarballs and packslip.sigstore.json.
       - mise x packslip:victor-software-house/forkctl@<version> -- forkctl --version installs it.
       - forkctl completion nushell and forkctl completion pwsh print registrations.
+
+  - id: FRK-044
+    title: Pin forkctl, verctl and the recovery commands through packslip
+    scope: "forkctl: release"
+    outcome: >-
+      Every mise pin of a ctl CLI in this repository, and every recovery command
+      forkctl serves or prints, uses the packslip backend, so mise reads the signed
+      manifest, picks glibc or musl, verifies the signature, links the skill, and serves
+      completions.
+    blocked_by: []
+    acceptance:
+      - No served file, instruction, skill or message names github:victor-software-house/forkctl.
+      - 'The repository pins verctl through the packslip backend, and the locks hold no github: entry for it.'
 horizon:
   - id: FRK-009
     title: Install StGit without compiling it
