@@ -551,7 +551,7 @@ impl App {
                 "resolve conflict content".into(),
                 "git add --update".into(),
                 "mise run fork operation continue".into(),
-                "if mise.toml is missing: mise x github:victor-software-house/forkctl -- forkctl operation continue".into(),
+                "if mise.toml is missing: mise x packslip:victor-software-house/forkctl -- forkctl operation continue".into(),
             ];
             self.write_operation(&operation)?;
             return Err(error.context(format!(

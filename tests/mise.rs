@@ -190,7 +190,7 @@ impl MountedCatalog {
         let source = source
             .replace(
                 &format!(
-                    ", \"github:victor-software-house/forkctl\" = \"{}\"",
+                    ", \"packslip:victor-software-house/forkctl\" = \"{}\"",
                     env!("CARGO_PKG_VERSION")
                 ),
                 "",
@@ -200,7 +200,7 @@ impl MountedCatalog {
                 &format!("exec {} \"$@\"", env!("CARGO_BIN_EXE_forkctl")),
             );
         assert!(
-            !source.contains("mise where github:victor-software-house/forkctl"),
+            !source.contains("mise where packslip:victor-software-house/forkctl"),
             "mounted test task still resolves the published forkctl binary"
         );
         fs::write(&task_path, source).unwrap();

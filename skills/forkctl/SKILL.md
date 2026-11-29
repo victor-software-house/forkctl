@@ -51,7 +51,7 @@ The `--` in `#USAGE mount` is mise's completion bootstrap.
    - Use the mounted invocation above when the repository provides it.
    - Never invoke a PATH-global `forkctl` or `stg`. Never `find` an install dir.
    - If `mise run fork` is gone because a mid-stack refresh popped `mise.toml`,
-     run `mise x github:victor-software-house/forkctl -- forkctl operation status`
+     run `mise x packslip:victor-software-house/forkctl -- forkctl operation status`
      then `continue` or `abort --yes`. Do not reconstruct the stack by hand.
    - Everyday follow-up is a new top patch. `patch refresh` on a non-top
      patch is refused unless `--rewrite-below` is passed.
@@ -68,7 +68,7 @@ The `--` in `#USAGE mount` is mise's completion bootstrap.
 If the mounted task is missing (later patch popped `mise.toml`), do **not** call a PATH-global binary:
 
 ```sh
-mise x github:victor-software-house/forkctl -- forkctl operation status
+mise x packslip:victor-software-house/forkctl -- forkctl operation status
 ```
 
 The remaining examples use `mise run fork`. Never `stg` or a global `forkctl`.
