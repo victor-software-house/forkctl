@@ -6,7 +6,19 @@ style:
   timezone: "-03:00"
   section_order: [queue, horizon, archive]
 active: null
-queue: []
+queue:
+  - id: FRK-043
+    title: Ship glibc and musl Linux builds and a signed packslip
+    scope: "forkctl: release"
+    outcome: >-
+      Each release carries glibc and musl Linux tarballs for x64 and arm64 beside the
+      macOS one, and a signed packslip, so mise installs, locks, and completes forkctl
+      through its packslip backend.
+    blocked_by: []
+    acceptance:
+      - The next release publishes five tarballs and packslip.sigstore.json.
+      - mise x packslip:victor-software-house/forkctl@<version> -- forkctl --version installs it.
+      - forkctl completion nushell and forkctl completion pwsh print registrations.
 horizon:
   - id: FRK-009
     title: Install StGit without compiling it
