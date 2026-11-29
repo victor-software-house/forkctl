@@ -63,7 +63,7 @@ The `--` in `#USAGE mount` is mise's completion bootstrap.
 3. Respect an explicit `--manifest PATH` or `FORKCTL_MANIFEST`. Do not guess a different manifest when discovery fails.
 4. Run `status`, then the complete read-only `check`, before mutation.
    If `status` reports a manifest schema 1 from an earlier forkctl, run `upgrade` once on a clean worktree with no operation in progress.
-5. Use `<invocation> --help` and `<invocation> instructions` as the authoritative installed-version contract. Do not invent aliases for rejected commands or fields. `completion SHELL` emits registration.
+5. Use `<invocation> --help` and `<invocation> instructions` as the authoritative installed-version contract. Do not invent aliases for rejected commands or fields. `completion SHELL` emits registration for bash, elvish, fish, nu (also `nushell`), powershell (also `pwsh`), and zsh.
 
 If the mounted task is missing (later patch popped `mise.toml`), do **not** call a PATH-global binary:
 

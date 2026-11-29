@@ -26,8 +26,9 @@ jobs:
     permissions:
       contents: write # tags, Releases, assets, and verctl/release/main without the App
       pull-requests: write # the Version PR without the App
-      id-token: write # crates.io trusted publishing
-    uses: victor-software-house/verctl/.github/workflows/release.yml@3b57e9f87dabf6322c6f50f48e10b11d19b58029 # v0.8.6-rc.11
+      id-token: write # crates.io trusted publishing, and the packslip signature
+      attestations: write # the build provenance of each tarball the packslip lists
+    uses: victor-software-house/verctl/.github/workflows/release.yml@a38374c24b22478be47a1015fb1474ba871b3660 # v0.8.6-rc.12
     with:
       mise-version: 2026.11.12
       mise-env: ci

@@ -296,7 +296,18 @@ cmd operation display_order=15 subcommand_required=#true arg_required_else_help=
 cmd instructions display_order=16 args_override_self=#false help="Print the generated operator and repository contract" unknown_flags=error
 cmd completion display_order=17 args_override_self=#false help="Generate shell completion registration" unknown_flags=error {
     arg <SHELL> help="Shell whose registration script should be emitted" {
-        choices bash elvish fish nu powershell zsh
+        choices {
+            choice bash
+            choice elvish
+            choice fish
+            choice nu help="Also spelled `nushell`, the name packslip and mise use" {
+                alias nushell hide=#true
+            }
+            choice powershell help="Also spelled `pwsh`, the name packslip and mise use" {
+                alias pwsh hide=#true
+            }
+            choice zsh
+        }
     }
 }
 cmd api display_order=18 subcommand_required=#true arg_required_else_help=#true args_override_self=#false help="Use the versioned local JSON API" unknown_flags=error {

@@ -261,6 +261,7 @@ Checks never stage or rewrite. Forkctl's production process layer clears Git rep
 forkctl patch refresh --help
 forkctl completion zsh
 forkctl completion nu
+forkctl completion pwsh
 forkctl --usage-spec=fork
 ```
 
@@ -268,7 +269,7 @@ Most long options have collision-audited mnemonic shorts. Leaf parameters are gr
 
 Every long option also reads `FORKCTL_<LONG>`, such as `FORKCTL_FORMAT=json` or `FORKCTL_MANIFEST=patches/fork.yaml`. A flag on the command line wins over its variable, and an empty variable counts as unset. Help shows each variable beside its flag.
 
-Completion supports bash, elvish, fish, Nushell, PowerShell, and zsh, including commands, flags, enum values, files, local Git remotes/refs, live patch names, and current operation values. Candidate lookup is local and fail-silent.
+Completion supports bash, elvish, fish, nu (also spelled `nushell`), powershell (also spelled `pwsh`), and zsh, the names mise and packslip use, including commands, flags, enum values, files, local Git remotes/refs, live patch names, and current operation values. Candidate lookup is local and fail-silent.
 
 ## Local JSON API
 
@@ -375,6 +376,26 @@ Add `--global` when the skill should be available outside one project, and use t
 
 ## Direct installation
 
+Each release carries five tarballs and a signed packslip:
+
+| Platform | Tarball |
+|:--|:--|
+| macOS arm64 | `forkctl_<version>_macos_arm64.tar.gz` |
+| Linux x64, glibc | `forkctl_<version>_linux_x64.tar.gz` |
+| Linux arm64, glibc | `forkctl_<version>_linux_arm64.tar.gz` |
+| Linux x64, musl | `forkctl_<version>_linux_x64_musl.tar.gz` |
+| Linux arm64, musl | `forkctl_<version>_linux_arm64_musl.tar.gz` |
+
+`packslip.sigstore.json` signs the tarballs and the packslip manifest `.ctl/packslip.toml`, which names the executable, the shell completions, and the skill.
+mise's packslip backend installs, locks, and completes forkctl from it, and links its skill:
+
+```sh
+mise use packslip:victor-software-house/forkctl
+```
+
+mise picks the glibc build on a glibc host and falls back to the musl build when the host's glibc is older or absent.
+Cargo installs from crates.io too:
+
 ```sh
 cargo install forkctl --locked
 ```
@@ -402,7 +423,7 @@ mise run build
 
 `mise install` also arms the git hooks: local work loads the `dev` profile from `.miserc.toml`, whose `mise.dev.toml` runs `lefthook install` after every install. CI sets `MISE_ENV=ci` and never loads it.
 
-Pull requests and pushes to `main` run those gates on GitHub's free public-repository `ubuntu-26.04` hosted runner. The same gates run on `macos-latest` when `release.yml` publishes a release, or via `workflow_dispatch`. `release.yml` runs verctl's reusable release workflow, which builds the macOS arm64 and static Linux x64 and arm64 assets, then runs the documented mounted `fork` task against the released binary. cargo-deny, cargo-machete, and nextest come from GitHub release tarballs; `mise-action` restores the toolchain, and `victor-software-house/mr-boxington-action`, our fork of `jdx/mr-boxington-action`, restores the mr-boxington build cache. External actions are pinned to immutable commits; CI has read-only repository permissions.
+Pull requests and pushes to `main` run those gates on GitHub's free public-repository `ubuntu-26.04` hosted runner. The same gates run on `macos-latest` when `release.yml` publishes a release, or via `workflow_dispatch`. `release.yml` runs verctl's reusable release workflow, which builds the macOS arm64 asset and the glibc and musl Linux x64 and arm64 assets, signs the packslip, then runs the documented mounted `fork` task against the released binary. cargo-deny, cargo-machete, and nextest come from GitHub release tarballs; `mise-action` restores the toolchain, and `victor-software-house/mr-boxington-action`, our fork of `jdx/mr-boxington-action`, restores the mr-boxington build cache. External actions are pinned to immutable commits; CI has read-only repository permissions.
 
 `mise run test` runs the suite with cargo-nextest, which gives every test its own process and runs them in parallel. `test:isolated` runs the same suite one test at a time (`--test-threads=1`). Real Git/StGit lifecycle tests use a fresh `tempfile` sandbox with private HOME/XDG/Git configuration/templates, deterministic identity/time/locale, and command-local environment; they never read operator aliases, credential helpers, hooks, or global config. Mounted-task tests reuse only the caller's mise installation store for the repository's exact pinned tools, and the mounted task explicitly requests Rust's minimal profile. Containers are reserved for future scenarios that actually require another OS, daemon, network, or toolchain image.
 
