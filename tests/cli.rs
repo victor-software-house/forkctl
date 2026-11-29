@@ -287,6 +287,17 @@ fn completion_registration_covers_every_supported_shell() {
 }
 
 #[test]
+fn completion_shell_aliases_parse_to_the_same_shell() {
+    for (alias, shell) in [("nushell", "nu"), ("pwsh", "powershell")] {
+        let aliased = forkctl().args(["completion", alias]).output().unwrap();
+        let named = forkctl().args(["completion", shell]).output().unwrap();
+        assert!(aliased.status.success(), "completion failed for {alias}");
+        assert_eq!(aliased.stderr, b"");
+        assert_eq!(aliased.stdout, named.stdout, "{alias} differs from {shell}");
+    }
+}
+
+#[test]
 fn direct_completion_includes_live_patch_names() {
     let fixture = Fixture::new();
     fixture.forkctl_ok(&[

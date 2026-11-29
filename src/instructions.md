@@ -153,7 +153,7 @@ scope:
 - Every response, success or error, is the one JSON document on stdout under `--format json` and in `api call`.
 - `api schema -d bundle|manifest|invocation|response|active-state|operation` emits JSON Schema 2020-12.
 - `--usage-spec=fork` emits the mounted mise grammar from the Clap tree.
-- `completion SHELL` supports bash, elvish, fish, Nushell, PowerShell, and zsh.
+- `completion SHELL` supports bash, elvish, fish, nu (also `nushell`), powershell (also `pwsh`), and zsh.
 - JSON stdout never contains subprocess or human output, and JSON is never coloured, whatever `CLICOLOR_FORCE` or `FORCE_COLOR` say. A parse error under `--format json` is a JSON error on stderr, even when the bad argument comes first.
 
 ## Safety

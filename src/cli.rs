@@ -431,7 +431,11 @@ pub(crate) enum CompletionShell {
     Bash,
     Elvish,
     Fish,
+    /// Also spelled `nushell`, the name packslip and mise use.
+    #[value(alias = "nushell")]
     Nu,
+    /// Also spelled `pwsh`, the name packslip and mise use.
+    #[value(alias = "pwsh")]
     Powershell,
     Zsh,
 }
