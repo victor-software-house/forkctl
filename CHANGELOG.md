@@ -1,5 +1,10 @@
 # Changelog
 
+## forkctl 0.1.4
+
+- The served `fork` task installs forkctl through mise's `packslip:` backend, so mise reads the signed manifest, picks the glibc or musl build, and verifies the signature.
+  The recovery command forkctl prints and its instructions and skill name `mise x packslip:victor-software-house/forkctl -- forkctl …` ([#196](https://github.com/victor-software-house/forkctl/pull/196)).
+
 ## forkctl 0.1.3
 
 - Releases now carry five tarballs and a signed packslip, so `mise use packslip:victor-software-house/forkctl` installs, locks, and completes forkctl and links its skill: ([#194](https://github.com/victor-software-house/forkctl/pull/194)).
