@@ -34,24 +34,55 @@ pins:
     package: forkctl
     patterns: [skill]
 
+# GitHub's hosted Linux runners, free for a public repo. The arm64 one builds
+# the glibc linux-arm64 tarball natively. The x64 one is the built-in
+# linux-x64 machine, named so the musl targets can use it.
 runners:
   x64:
-    labels: [ubuntu-latest]
+    labels: [ubuntu-26.04]
+  arm64:
+    labels: [ubuntu-26.04-arm]
 
-# One key per host binary; the name is the job, the tarball, and the platform.
-# darwin-arm64 and linux-x64 are built-in records; linux-x64 overrides only the
-# triple, because the Linux binary is static musl so it runs on any
-# distribution. linux-arm64 is the same static musl binary, cross-built on the
-# x64 runner and linked by rust-lld (.cargo/config.toml).
+# The committed packslip manifest: the forkctl executable, its completions and
+# its skill. The release signs it into packslip.sigstore.json, so mise's
+# packslip backend installs, locks and completes forkctl.
+packslip: .ctl/packslip.toml
+
+# One key per host binary; the name is the job and the platform. Each release
+# carries a glibc and a musl build for Linux x64 and arm64, so five tarballs
+# beside the macOS one. mise picks the glibc build on a glibc host and falls
+# back to the musl build when the host's glibc is older or absent.
+#
+# darwin-arm64 and linux-x64 are built-in records: the macOS build, and the
+# glibc build on the x64 runner (triple x86_64-unknown-linux-gnu, tarball
+# {bin}_{version}_linux_x64.tar.gz). linux-arm64 is the glibc build on the
+# arm64 runner (aarch64-unknown-linux-gnu).
+#
+# The musl targets write their own tarball names, so they do not clash with the
+# glibc ones of the same os and arch. forkctl is pure Rust, so a musl target
+# needs no musl C compiler and keeps the shared prepare and build. The
+# aarch64 musl binary is cross-built on the x64 runner and linked by rust-lld
+# (.cargo/config.toml).
 assets:
   darwin-arm64: {}
-  linux-x64:
-    triple: x86_64-unknown-linux-musl
+  linux-x64: {}
   linux-arm64:
+    runner: arm64
+    os: linux
+    arch: arm64
+    triple: aarch64-unknown-linux-gnu
+  linux-x64-musl:
+    runner: x64
+    os: linux
+    arch: x64
+    triple: x86_64-unknown-linux-musl
+    tarball: "{bin}_{version}_linux_x64_musl.tar.gz"
+  linux-arm64-musl:
     runner: x64
     os: linux
     arch: arm64
     triple: aarch64-unknown-linux-musl
+    tarball: "{bin}_{version}_linux_arm64_musl.tar.gz"
 
 # Maintainers and Apps a changelog never credits (verctl 0.4.0).
 changelog:
