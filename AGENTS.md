@@ -55,7 +55,7 @@ Forkctl is a Rust policy CLI for explicit audited StGit downstream patch stacks.
 
 ## Versioning
 
-`[workspace.package].version` is the only forkctl release-version source. verctl owns it: a code change ships a `.changeset/<slug>.md` fragment in its pull request, the Version PR bumps the version from those fragments, writes `CHANGELOG.md`, and rewrites the forkctl pins declared in `.ctl/ver.yaml`. Only the operator merges the Version PR, so no release happens on its own. Work that changes no code ships no fragment. Root `mise.toml` is the only source for the minimum mise, StGit, Usage, and GitHub CLI versions; `rust-toolchain.toml` and `mise.toml` pin the same stable Rust, which `rust-version` equals; `mise.toml` pins Lefthook for the hook test and `mise.dev.toml` for the hooks, and `version:check` keeps them equal. `mise run version:sync` regenerates the locks and every tool pin; `version:check`, run by `check:local` inside `verify`, rejects drift. Continue patch releases; do not introduce a minor bump without explicit operator direction.
+`[workspace.package].version` is the only forkctl release-version source. verctl owns it: a code change ships a `.changeset/<slug>.md` fragment in its pull request, the Version PR bumps the version from those fragments, writes `CHANGELOG.md`, and rewrites the forkctl pins declared in `.ctl/ver.yaml`. Only the operator merges the Version PR, so no release happens on its own. Work that changes no code ships no fragment. Root `mise.toml` is the only source for the minimum mise, StGit, Usage, and GitHub CLI versions; `rust-toolchain.toml` and `mise.toml` pin the same stable Rust, which `rust-version` equals; `mise.toml` pins Lefthook for the hook test and `mise.dev.toml` for the hooks, and `version:check` keeps them equal. `mise run version:sync` regenerates the locks and every tool pin; `version:check`, run by `verify:features` inside `verify`, rejects drift. Continue patch releases; do not introduce a minor bump without explicit operator direction.
 
 ## Repository setup
 
@@ -63,9 +63,21 @@ CI sets explicit Cargo and rustup homes beneath mise's data directory, so mise p
 Both stable and nightly use minimal profiles with explicit components.
 The macOS gate verifies the provider and compiler paths; a manual dispatch skips the install cache to prove cold provisioning before running the normal gates.
 
-The repository setup comes from the shared Copier template (project `rust-crate`, layout `workspace`): `.copier-answers.yml` records its tag and answers. Take a new tag with `copier update --defaults` and check `git diff --check` before committing. `ci.yml` and `template.yml` call the shared workflows of the public actions repository at the commit the template pins, reported as `verify / Verify` and `template / Template`; the drift check fails only a pull request that changes `.copier-answers.yml` without reaching the newest tag, and a push to `main` or the daily run keeps a "Template update available" issue open while a newer tag would change a file. A rule forkctl needs goes into an answer. The local edits to rendered files are the `qctl-close` pre-push command in `lefthook.yml`, the `isolated` job after the shared `verify` in `ci.yml`, which runs `test:isolated` and `build`, and the exclusions and ignores in `.rumdl.toml`.
+The repository setup comes from the shared Copier template (project `rust-crate`, layout `workspace`): `.copier-answers.yml` records its tag and answers.
+Take a new tag with `copier update --defaults` and check `git diff --check` before committing.
+`ci.yml` and `template.yml` call the shared workflows of the public actions repository at the commit the template pins, reported as `verify / Verify` and `template / Template`.
+The drift check fails only a pull request that changes `.copier-answers.yml` without reaching the newest tag, and a push to `main` or the daily run keeps a "Template update available" issue open while a newer tag would change a file.
+A rule forkctl needs goes into an answer.
+`ci.yml` is pure template-rendered and runs `verify:lint`, `verify:test`, `verify:doc`, `verify:features`, `test:isolated`, and `build` as parallel `verify_tasks` shards with R2 `mbx` caching.
+The local edits to rendered files are the `qctl-close` pre-push command in `lefthook.yml` and the exclusions and ignores in `.rumdl.toml`.
 
-`mise.toml` pins stable 1.99.1 for build, lint, and test, and a dated nightly for `rustfmt.toml`'s unstable options and for `doc`, which builds rustdoc as docs.rs does. The standard tasks come from the actions repository's `tasks/rust.toml`, included by `git::` URL after qctl's and verctl's, and `mise.toml` composes `verify` from them. forkctl's own tasks are `check:features` in the template's starter `mise-tasks/check/features.sh`, and in `mise-tasks/forkctl.toml` (`test:isolated`, `format:fix`, `lint:fix`, `version:sync`, `version:check`, `build`). `check:repo` is the template's (TOML format, Markdown, spelling, workflows, OpenSpec) and runs `check:local`, which `mise-tasks/check/local.sh` fills with `version:check`; never edit `check:repo`. `test` is the one task in `mise.toml`: it runs on nextest, and only an inline task replaces an included one. Local work loads the `dev` profile, whose `mise install` arms the git hooks; CI sets `MISE_ENV=ci`.
+`mise.toml` pins stable Rust for build, lint, and test, and a dated nightly for `rustfmt.toml`'s unstable options and for `doc`, which builds rustdoc as docs.rs does.
+The shared template tasks live in `.config/mise/conf.d/` and `.config/mise/scripts/`.
+`mise.toml` composes `verify` from the shards in `mise-tasks/verify.toml` (`verify:static`, `verify:lint`, `verify:test`, `verify:doc`, `verify:features`) plus `check:versions`.
+forkctl's own tasks are `check:features` in `mise-tasks/check/features.sh`, the verify shards in `mise-tasks/verify.toml` (`verify:features` includes `version:check`), and the tasks in `mise-tasks/forkctl.toml` (`test:isolated`, `format:fix`, `lint:fix`, `version:sync`, `version:check`, `build`).
+`check:repo` is the template's (TOML lint and format, Markdown, spelling, workflows, workflow policy, mise layout, OpenSpec); never edit `check:repo`.
+`test` and `test:doc` sit inline in `mise.toml` so they override `.config/mise/conf.d/rust.toml`.
+Local work loads the `dev` profile, whose `mise install` arms the git hooks; CI sets `MISE_ENV=ci`.
 
 ## Checks
 

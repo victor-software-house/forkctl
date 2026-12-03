@@ -9,11 +9,11 @@ repository = "https://github.com/victor-software-house/forkctl"
 keywords = ["git", "stgit", "fork", "patches", "cli"]
 categories = ["command-line-utilities", "development-tools"]
 
-[lints]
-workspace = true
-
 [package.metadata.cargo-machete]
 ignored = ["usage-lib"]
+
+[lints]
+workspace = true
 
 [workspace]
 members = ["xtask"]
@@ -33,6 +33,11 @@ missing_docs = "deny"
 missing_debug_implementations = "deny"
 unreachable_pub = "deny"
 rust_2018_idioms = { level = "deny", priority = -1 }
+ambiguous_negative_literals = "deny"
+redundant_imports = "deny"
+redundant_lifetimes = "deny"
+trivial_numeric_casts = "deny"
+unused_lifetimes = "deny"
 
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
@@ -76,6 +81,14 @@ allow_attributes = "deny"
 allow_attributes_without_reason = "deny"
 # A function that returns Result reports failure through it instead of a panic.
 panic_in_result_fn = "deny"
+# Catch clones whose source is unused.
+redundant_clone = "deny"
+# TODO(FRK-045): enable the remaining template v0.0.175 Clippy denials
+# (panic, rest_pattern_accessible_field, unnecessary_rest_pattern,
+# missing_assert_message, assertions_on_result_states, unused_result_ok,
+# empty_drop, renamed_function_params, if_then_some_else_none,
+# option_if_let_else, branches_sharing_code, needless_collect,
+# unnecessary_safety_comment, unnecessary_safety_doc).
 # map_err(|_| ...) drops the cause; wrap it as a source instead. A site whose
 # error has no cause to keep adds #[expect(clippy::map_err_ignore, reason = "...")].
 map_err_ignore = "deny"
@@ -88,8 +101,7 @@ as_conversions = "deny"
 rc_buffer = "deny"
 # Rc::clone(&x), so a cheap pointer clone reads apart from a deep copy.
 clone_on_ref_ptr = "deny"
-# Every unsafe block has a `// SAFETY:` comment and contains one unsafe
-# operation, so each comment justifies exactly one call.
+# Every unsafe block has a `// SAFETY:` comment and one unsafe call.
 undocumented_unsafe_blocks = "deny"
 multiple_unsafe_ops_per_block = "deny"
 # foo.rs beside foo/, never foo/mod.rs. The Rust Book calls foo.rs the
@@ -106,7 +118,6 @@ multiple_crate_versions = "allow"
 # forkctl's own, beyond the template.
 cognitive_complexity = "deny"
 needless_pass_by_ref_mut = "deny"
-redundant_clone = "deny"
 
 # The smallest binary that keeps its speed. Against opt-level 3 with thin
 # link-time optimization (LTO), a ctl CLI came out 35% smaller and 4% slower.

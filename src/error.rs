@@ -429,6 +429,7 @@ impl fmt::Display for DomainError {
 impl error::Error for DomainError {}
 
 #[cfg(test)]
+// ast-grep-ignore: inline-test-module -- TODO(FRK-045)
 mod tests {
     use std::io::Error;
 

@@ -32,6 +32,25 @@ queue:
     acceptance:
       - No served file, instruction, skill or message names github:victor-software-house/forkctl.
       - 'The repository pins verctl through the packslip backend, and the locks hold no github: entry for it.'
+
+  - id: FRK-045
+    title: Retire template v0.0.175 Rust lint, pattern, and structure baselines
+    scope: >-
+      Cargo.toml, clippy.toml, .copier-answers.yml, structure-baseline.toml, src/,
+      tests/, xtask/
+    outcome: "Every Rust practice rule, structure limit, and Clippy lint from template v0.0.175 runs without deferred baselines or PR #201 suppression comments."
+    blocked_by: []
+    acceptance:
+      - '.copier-answers.yml restores rust_no_escaped_quote: true, rust_placeholder_names: true, rust_single_integration_binary: true, and default rust_asset_modules.'
+      - structure-baseline.toml has an empty [files] table and no [directories] table, and mise run check:structure passes.
+      - 'No ast-grep-ignore suppression comment added in PR #201 remains in src/, tests/, or xtask/, and mise run lint:patterns passes.'
+      - Cargo.toml denies all v0.0.175 template Clippy lints and clippy.toml sets max-fn-params-bools = 0 with mise run lint passing.
+    notes:
+      - '2026-12-03, deferred during template v0.0.175 rollout in PR #201 so CI sharding and R2 mbx caching land without Rust behavioral refactors.'
+      - 'Copier answers deferred: rust_no_escaped_quote=false, rust_placeholder_names=false, rust_single_integration_binary=false, rust_asset_modules adds src/main.rs and src/app.rs.'
+      - structure-baseline.toml grandfathers src/app.rs (1217), src/app/patch.rs (1164), src/app/publish.rs (831), src/manifest.rs (927), src/protocol.rs (811), and src directory (18 files).
+      - Scoped ast-grep-ignore comments tagged TODO(FRK-045) cover include-parent-path, inline-test-module, concat-macro, serde-buffered-input, and no-escaped-newline in src/, tests/, and xtask/.
+      - Cargo.toml and clippy.toml defer the 14 post-v0.0.154 template Clippy denials and max-fn-params-bools = 0.
 horizon:
   - id: FRK-009
     title: Install StGit without compiling it

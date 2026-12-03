@@ -194,6 +194,7 @@ fn escape(value: &str) -> String {
 }
 
 #[cfg(test)]
+// ast-grep-ignore: inline-test-module -- TODO(FRK-045)
 mod tests {
     use std::path::Path;
 
@@ -201,6 +202,7 @@ mod tests {
     use crate::manifest::Trailer;
     use crate::manifest_codec::ManifestFormat;
 
+    // ast-grep-ignore: include-parent-path -- TODO(FRK-045)
     const EXAMPLE: &str = include_str!("../examples/fork.yaml");
 
     #[test]

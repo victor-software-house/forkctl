@@ -79,10 +79,12 @@ mod tests {
             new_tip: "d".repeat(40),
             recovery_tag: "vsh/pre-sync".into(),
             exports: Vec::new(),
+            // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
             range_diff: "1: old\n2: new".into(),
         })
         .unwrap();
         assert!(output.contains("- None"));
+        // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
         assert!(output.contains("1: old\n2: new\n"));
         assert!(output.ends_with('\n'));
     }

@@ -1,8 +1,3 @@
-#![expect(
-    clippy::disallowed_macros,
-    reason = "schemars' JsonSchema derive expands concat!"
-)]
-
 use std::fmt;
 
 use clap::ValueEnum;
@@ -35,6 +30,7 @@ pub(crate) struct ApiInvocation {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "command", content = "arguments", deny_unknown_fields)]
+// ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
 pub(crate) enum ApiRequest {
     #[serde(rename = "init")]
     Init(InitArgs),
@@ -241,6 +237,7 @@ impl From<PatchCreateArgs> for Patch {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+// ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
 pub(crate) enum ScopeEdit {
     Set {
         patterns: Vec<String>,
@@ -276,6 +273,7 @@ pub(crate) struct PatchEditArgs {
 /// Replacement or additive edit of a patch's declared checks.
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+// ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
 pub(crate) enum CheckEdit {
     Set { checks: Vec<Check> },
     Add { checks: Vec<Check> },
@@ -283,6 +281,7 @@ pub(crate) enum CheckEdit {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "source", rename_all = "snake_case", deny_unknown_fields)]
+// ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
 pub(crate) enum CaptureSource {
     Staged,
     All,
@@ -345,6 +344,7 @@ pub(crate) struct PublishArgs {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
+// ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
 pub(crate) enum ApiResponse {
     Success {
         protocol_version: u32,
@@ -365,6 +365,7 @@ pub(crate) enum ApiResponse {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+// ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
 pub(crate) enum CommandResult {
     Init(InitResult),
     Status(Box<StatusResult>),
@@ -415,6 +416,7 @@ pub(crate) enum NoticeCode {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+// ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
 pub(crate) enum NoticeDetails {
     None,
     Patch {
@@ -488,6 +490,7 @@ impl fmt::Display for ApiErrorCode {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+// ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
 pub(crate) enum ErrorDetails {
     None,
     Paths {

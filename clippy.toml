@@ -1,7 +1,6 @@
 avoid-breaking-exported-api = false
+# TODO(FRK-045): restore max-fn-params-bools = 0 once existing bool parameters
+# are replaced with enums or split methods.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
-disallowed-macros = [
-    { path = "core::concat", reason = "use formatdoc/indoc for multiline strings" },
-    { path = "std::concat", reason = "use formatdoc/indoc for multiline strings" },
-]
+allow-panic-in-tests = true

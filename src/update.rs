@@ -92,10 +92,7 @@ fn update_message(version: &str) -> String {
     )
 }
 
-#[expect(
-    clippy::disallowed_macros,
-    reason = "a compile-time user agent, not a multiline string"
-)]
+// ast-grep-ignore: concat-macro -- TODO(FRK-045)
 const USER_AGENT: &str = concat!("forkctl/", env!("CARGO_PKG_VERSION"));
 
 #[cfg(test)]

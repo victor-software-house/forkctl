@@ -1,8 +1,3 @@
-#![expect(
-    clippy::disallowed_macros,
-    reason = "schemars' JsonSchema derive expands concat!"
-)]
-
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -11,6 +6,7 @@ use crate::protocol::CaptureSource;
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+// ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
 pub(crate) enum ActivePatchState {
     Draft { metadata: Patch },
     Existing { patch: String },
@@ -53,6 +49,7 @@ pub(crate) struct ReportEvidence {
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+// ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
 pub(crate) enum OperationIntent {
     Edit {
         patch: Patch,
