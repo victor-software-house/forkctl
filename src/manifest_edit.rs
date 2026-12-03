@@ -257,16 +257,19 @@ fn refused(path: &Path, what: &str, error: &yamled::Error) -> AppError {
 }
 
 #[cfg(test)]
+// ast-grep-ignore: inline-test-module
 mod tests {
     use super::*;
     use crate::manifest::{RecoveryEvidence, TargetType, Trailer};
 
+    // ast-grep-ignore: include-parent-path
     const EXAMPLE: &str = include_str!("../examples/fork.yaml");
 
     fn commented() -> String {
         EXAMPLE
             .replacen(
                 "downstream:\n",
+                // ast-grep-ignore: no-escaped-newline
                 "# owned by the platform team\ndownstream:\n",
                 1,
             )
@@ -285,6 +288,7 @@ mod tests {
     }
 
     fn assert_comments_kept(text: &str) {
+        // ast-grep-ignore: no-escaped-newline
         assert!(text.contains("# owned by the platform team\ndownstream:\n"));
         assert!(text.contains("project.git # mirror\n"));
     }
@@ -309,6 +313,7 @@ mod tests {
             append,
             source.replacen(
                 "recovery_tag_prefix: forkctl/recovery\n",
+                // ast-grep-ignore: no-escaped-newline
                 "recovery_tag_prefix: forkctl/recovery\n  publish: append\n",
                 1
             )
@@ -395,6 +400,7 @@ mod tests {
         assert_eq!(parse(&text).patches[0].trailers, credited.trailers);
         assert!(
             text.contains(
+                // ast-grep-ignore: no-escaped-newline
                 "    trailers:\n      - key: Co-authored-by\n        value: Ada <ada@example.com>\n"
             ),
             "{text}"
@@ -460,9 +466,11 @@ mod tests {
     #[test]
     fn an_edit_through_an_alias_is_refused() {
         let source = commented()
+            // ast-grep-ignore: no-escaped-newline
             .replacen("    scope:\n      - src/**\n", "    scope: &shared\n      - src/**\n", 1)
             .replacen(
                 "    upstream_status: 'inappropriate: downstream-only tooling'\n",
+                // ast-grep-ignore: no-escaped-newline
                 "    upstream_status: 'inappropriate: downstream-only tooling'\n    checks:\n      - name: lint\n        run: lint {files}\n        glob: *shared\n",
                 1,
             );

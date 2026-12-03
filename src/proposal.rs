@@ -117,6 +117,7 @@ fn escape_inline(value: &str) -> String {
 }
 
 #[cfg(test)]
+// ast-grep-ignore: inline-test-module
 mod tests {
     use super::{github_repo, redact_userinfo};
 

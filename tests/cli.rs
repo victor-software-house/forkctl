@@ -249,6 +249,7 @@ fn task_mount_directives_are_ctl_core() {
         fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tasks/fork/fork")).unwrap();
     assert!(
         task.contains(&ctl_core::mount_directives("fork")),
+        // ast-grep-ignore: no-escaped-newline
         "task lacks ctl-core's mount directives:\n{task}"
     );
 }
@@ -319,6 +320,7 @@ fn direct_completion_includes_live_patch_names() {
     let candidates = fixture.forkctl(&["__candidates", "patch"]);
     assert!(candidates.status.success());
     assert_eq!(candidates.stderr, b"");
+    // ast-grep-ignore: no-escaped-newline
     assert_eq!(candidates.stdout, b"fork-tooling\nlive-completion-patch\n");
 
     let quiet_candidates = fixture.forkctl(&["--quiet", "__candidates", "patch"]);

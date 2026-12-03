@@ -126,6 +126,7 @@ fn lefthook_composes_with_mounted_read_only_checks() {
     let catalog = MountedCatalog::new(&fixture.repo);
     fs::write(
         fixture.repo.join("lefthook.yml"),
+        // ast-grep-ignore: no-escaped-newline
         "pre-commit:\n  commands:\n    forkctl-staged:\n      run: mise run --quiet fork check -s\npre-push:\n  commands:\n    forkctl-check:\n      run: mise run --quiet fork check -q\n",
     )
     .unwrap();
@@ -143,6 +144,7 @@ fn lefthook_composes_with_mounted_read_only_checks() {
     let direct_check = fixture.forkctl(&["--format", "json", "check"]);
     assert!(
         direct_check.status.success(),
+        // ast-grep-ignore: no-escaped-newline
         "direct check failed before mounted hook:\nstdout: {}\nstderr: {}",
         String::from_utf8_lossy(&direct_check.stdout),
         String::from_utf8_lossy(&direct_check.stderr)
@@ -151,6 +153,7 @@ fn lefthook_composes_with_mounted_read_only_checks() {
     let pre_push = catalog.lefthook(&["run", "pre-push"]);
     assert!(
         pre_push.status.success(),
+        // ast-grep-ignore: no-escaped-newline
         "pre-push failed:\nstdout: {}\nstderr: {}",
         String::from_utf8_lossy(&pre_push.stdout),
         String::from_utf8_lossy(&pre_push.stderr)
@@ -210,6 +213,7 @@ impl MountedCatalog {
         let include = serde_json::to_string(&tasks.path().display().to_string()).unwrap();
         fs::write(
             repo.join("mise.toml"),
+            // ast-grep-ignore: no-escaped-newline
             format!("[settings]\nexperimental = true\n\n[task_config]\nincludes = [{include}]\n"),
         )
         .unwrap();

@@ -1,8 +1,3 @@
-#![expect(
-    clippy::disallowed_macros,
-    reason = "schemars' JsonSchema derive expands concat!"
-)]
-
 use std::collections::HashSet;
 use std::fmt;
 use std::path::{Component, Path};
@@ -211,6 +206,7 @@ pub(crate) enum CheckStage {
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(tag = "event", rename_all = "snake_case", deny_unknown_fields)]
+// ast-grep-ignore: serde-buffered-input
 pub(crate) enum HistoryEvent {
     Rebase {
         target: BaseTarget,
@@ -841,6 +837,7 @@ impl Patch {
             .map(|(key, value)| format!("{key}: {value}"))
             .collect::<Vec<_>>()
             .join("\n");
+        // ast-grep-ignore: no-escaped-newline
         format!("{}\n\n{trailers}", self.name)
     }
 }
@@ -926,6 +923,7 @@ fn build_glob(pattern: &str) -> Result<globset::Glob, globset::Error> {
 }
 
 #[cfg(test)]
+// ast-grep-ignore: inline-test-module
 mod tests {
     use super::*;
 
@@ -1092,6 +1090,7 @@ mod tests {
             vec![trailer("", ada)],
             vec![trailer("Co-authored-by", "")],
             vec![trailer("Co-authored-by", " ")],
+            // ast-grep-ignore: no-escaped-newline
             vec![trailer("Co-authored-by", "Ada\nGrace")],
             vec![
                 trailer("Co-authored-by", ada),

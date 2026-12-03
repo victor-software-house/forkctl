@@ -4,9 +4,6 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
-  # Refresh the default branch's build cache without repeating every push.
-  schedule:
-    - cron: "37 8 * * *"
   workflow_dispatch:
 
 # The shared Verify job reads this run and the runs that replaced it.
@@ -33,25 +30,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  refresh:
-    if: github.event_name == 'schedule'
-    # One API call on the runner chosen when this repository was rendered.
-    runs-on: ubuntu-26.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Dispatch CI on the default branch
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          WORKFLOW: ${{ github.workflow_ref }}
-        run: |
-          workflow=${WORKFLOW%@*}
-          gh workflow run "${workflow##*/}" --repo "$REPOSITORY" --ref main
-
   verify:
-    if: ${{ !github.event.pull_request.draft && github.event_name != 'schedule' }}
+    if: ${{ !github.event.pull_request.draft }}
     # The shared jobs that install tools download through the release mirror.
     # They exchange the job's OIDC token for a session token, with the
     # organization's mirror key. The caller therefore grants id-token: write.
@@ -60,12 +40,14 @@ jobs:
       contents: read
       id-token: write
       pull-requests: read
-    uses: victor-software-house/actions/.github/workflows/rust-ci.yml@1c7fb4ca1e0acfffa1af42cf289e7ccb74588bff # main, 2026-11-26
+    uses: victor-software-house/actions/.github/workflows/rust-ci.yml@25b3b3835d5dd29be9c32049ffac77fc6b9d4949 # main, 2026-12-03
     with:
-      mise-version: 2026.11.15
+      mise-version: 2026.11.16
       advisories: true
       semver: true
       timeout-minutes: 8
+      verify-tasks: >-
+        ["verify:lint", "verify:test", "verify:doc", "verify:features", "test:isolated", "build"]
       build-runner: '["ubuntu-26.04"]'
       read-only-runner: '["ubuntu-26.04"]'
       light-runner: ubuntu-26.04
@@ -73,37 +55,3 @@ jobs:
     secrets:
       RELEASE_MIRROR_URL: ${{ secrets.RELEASE_MIRROR_URL }}
       RELEASE_MIRROR_CI_KEY: ${{ secrets.RELEASE_MIRROR_CI_KEY }}
-
-  # What the shared workflow does not run: the suite one test at a time, which
-  # catches tests that share process state, and the release binary build.
-  isolated:
-    if: ${{ !github.event.pull_request.draft && github.event_name != 'schedule' }}
-    name: Isolated tests and release build
-    runs-on: ubuntu-26.04
-    # A run takes about 4 to 6 minutes.
-    timeout-minutes: 20
-    env:
-      GIT_CONFIG_COUNT: "1"
-      GIT_CONFIG_KEY_0: init.defaultBranch
-      GIT_CONFIG_VALUE_0: main
-      # The CI profile; local work loads dev from .miserc.toml, which CI never does.
-      MISE_ENV: ci
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install locked toolchain
-        uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
-        with:
-          version: 2026.11.15
-          cache: true
-      - name: Cache builds with mbx
-        uses: victor-software-house/mr-boxington-action@535e3459742146fa60f90ac2752e9e524c92e0f7 # v1.7.4-vsh.1
-        with:
-          github-cache-mode: objects
-          isolate-objects-cache: true
-      - name: Test process isolation
-        run: mise run test:isolated
-      - name: Build release binary
-        run: mise run build

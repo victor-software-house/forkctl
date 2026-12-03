@@ -1,0 +1,22 @@
+"verify:static" = { description = "Zero-compile checks for the Static checks CI job", depends = [
+  "check:toolchain",
+  "format",
+  "deny",
+  "deps",
+  "check:docs",
+  "check:repo",
+] }
+"verify:lint" = { description = "Clippy, pattern, and structure shard for CI", depends = [
+  "lint",
+] }
+"verify:test" = { description = "Unit and integration test shard for CI", depends = [
+  "test",
+] }
+"verify:doc" = { description = "Rustdoc and doc-test shard for CI", depends = [
+  "doc",
+  "test:doc",
+] }
+"verify:features" = { description = "Feature-matrix and version-sync shard for CI", depends = [
+  "check:features",
+  "version:check",
+] }

@@ -112,6 +112,7 @@ impl Fixture {
         let output = self.forkctl(args);
         assert!(
             output.status.success(),
+            // ast-grep-ignore: no-escaped-newline
             "forkctl {args:?} failed:\nstdout: {}\nstderr: {}",
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
@@ -258,6 +259,7 @@ pub(crate) fn git_ok<const N: usize>(dir: &Path, args: [&str; N]) {
         .unwrap();
     assert!(
         output.status.success(),
+        // ast-grep-ignore: no-escaped-newline
         "git failed:\nstdout: {}\nstderr: {}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
