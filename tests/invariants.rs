@@ -67,7 +67,7 @@ fn every_mutation_has_a_typed_non_mutating_failure_case() {
         );
         assert!(
             !output.status.success(),
-            // ast-grep-ignore: no-escaped-newline
+            // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
             "{} unexpectedly succeeded:\n{}",
             case.command,
             String::from_utf8_lossy(&output.stdout)
@@ -192,7 +192,7 @@ fn declare_unknown_schema(fixture: &Fixture) {
     let path = fixture.repo.join("patches/fork.yaml");
     let manifest = fs::read_to_string(&path).unwrap();
     assert!(
-        // ast-grep-ignore: no-escaped-newline
+        // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
         manifest.starts_with("schema: 2\n") || manifest.contains("\nschema: 2\n"),
         "{manifest}"
     );
@@ -265,7 +265,7 @@ fn capture_ok_bytes(dir: &Path, program: &str, args: &[&str]) -> Vec<u8> {
     let output = isolated_command(dir, program).args(args).output().unwrap();
     assert!(
         output.status.success(),
-        // ast-grep-ignore: no-escaped-newline
+        // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
         "{program} {args:?} failed:\nstdout: {}\nstderr: {}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)

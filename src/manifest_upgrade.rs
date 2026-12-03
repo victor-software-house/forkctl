@@ -218,13 +218,13 @@ fn refused(path: &Path, error: &yamled::Error) -> AppError {
 }
 
 #[cfg(test)]
-// ast-grep-ignore: inline-test-module
+// ast-grep-ignore: inline-test-module -- TODO(FRK-045)
 mod tests {
     use super::*;
 
-    // ast-grep-ignore: include-parent-path
+    // ast-grep-ignore: include-parent-path -- TODO(FRK-045)
     const SCHEMA_1: &str = include_str!("../tests/testdata/upgrade/schema-1.yaml");
-    // ast-grep-ignore: include-parent-path
+    // ast-grep-ignore: include-parent-path -- TODO(FRK-045)
     const SCHEMA_2: &str = include_str!("../tests/testdata/upgrade/schema-2.yaml");
 
     #[test]

@@ -206,7 +206,7 @@ pub(crate) enum CheckStage {
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(tag = "event", rename_all = "snake_case", deny_unknown_fields)]
-// ast-grep-ignore: serde-buffered-input
+// ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
 pub(crate) enum HistoryEvent {
     Rebase {
         target: BaseTarget,
@@ -837,7 +837,7 @@ impl Patch {
             .map(|(key, value)| format!("{key}: {value}"))
             .collect::<Vec<_>>()
             .join("\n");
-        // ast-grep-ignore: no-escaped-newline
+        // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
         format!("{}\n\n{trailers}", self.name)
     }
 }
@@ -923,7 +923,7 @@ fn build_glob(pattern: &str) -> Result<globset::Glob, globset::Error> {
 }
 
 #[cfg(test)]
-// ast-grep-ignore: inline-test-module
+// ast-grep-ignore: inline-test-module -- TODO(FRK-045)
 mod tests {
     use super::*;
 
@@ -1090,7 +1090,7 @@ mod tests {
             vec![trailer("", ada)],
             vec![trailer("Co-authored-by", "")],
             vec![trailer("Co-authored-by", " ")],
-            // ast-grep-ignore: no-escaped-newline
+            // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
             vec![trailer("Co-authored-by", "Ada\nGrace")],
             vec![
                 trailer("Co-authored-by", ada),

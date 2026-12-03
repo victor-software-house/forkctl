@@ -92,7 +92,7 @@ fn update_message(version: &str) -> String {
     )
 }
 
-// ast-grep-ignore: concat-macro
+// ast-grep-ignore: concat-macro -- TODO(FRK-045)
 const USER_AGENT: &str = concat!("forkctl/", env!("CARGO_PKG_VERSION"));
 
 #[cfg(test)]

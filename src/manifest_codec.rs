@@ -71,12 +71,12 @@ impl ManifestFormat {
 }
 
 #[cfg(test)]
-// ast-grep-ignore: inline-test-module
+// ast-grep-ignore: inline-test-module -- TODO(FRK-045)
 mod tests {
     use super::*;
     use crate::manifest::SCHEMA;
 
-    // ast-grep-ignore: include-parent-path
+    // ast-grep-ignore: include-parent-path -- TODO(FRK-045)
     const EXAMPLE: &str = include_str!("../examples/fork.yaml");
 
     #[test]
@@ -105,7 +105,7 @@ mod tests {
     fn yaml_and_json_round_trip_trailers() {
         let source = EXAMPLE.replacen(
             "    drop_when: Upstream provides the required behavior.\n",
-            // ast-grep-ignore: no-escaped-newline
+            // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
             "    drop_when: Upstream provides the required behavior.\n    trailers:\n      - key: Co-authored-by\n        value: Ada <ada@example.com>\n",
             1,
         );
@@ -144,13 +144,13 @@ mod tests {
 
         let merged = EXAMPLE.replacen(
             "downstream:\n",
-            // ast-grep-ignore: no-escaped-newline
+            // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
             "downstream:\n  <<: { remote: origin }\n",
             1,
         );
         assert!(ManifestFormat::Yaml.parse(merged.as_bytes(), path).is_err());
 
-        // ast-grep-ignore: no-escaped-newline
+        // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
         let multiple = format!("{EXAMPLE}\n---\n{schema}");
         assert!(
             ManifestFormat::Yaml

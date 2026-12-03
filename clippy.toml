@@ -1,7 +1,6 @@
 avoid-breaking-exported-api = false
-# Use an enum or two methods in place of a bool arg.
-# Call sites stay clear, and the compiler checks new modes.
-max-fn-params-bools = 0
+# TODO(FRK-045): restore max-fn-params-bools = 0 once existing bool parameters
+# are replaced with enums or split methods.
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true

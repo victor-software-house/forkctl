@@ -168,7 +168,7 @@ fn check_lock(path: &Path, tools: &[(&str, &str)]) -> Result<(), String> {
             .find(&section)
             .ok_or_else(|| format!("{} is missing {section}", path.display()))?;
         let remaining = &contents[start + section.len()..];
-        // ast-grep-ignore: no-escaped-newline
+        // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
         let end = remaining.find("\n[[tools.").unwrap_or(remaining.len());
         let actual = read_value(&remaining[..end], "version = \"")?;
         if actual != expected {
@@ -263,7 +263,7 @@ mod tests {
         assert!(read_value("", RUST_TOOL_MARKER).is_err());
         assert!(
             read_value(
-                // ast-grep-ignore: no-escaped-newline
+                // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
                 "rust = { version = \"a\" }\nrust = { version = \"b\" }\n",
                 RUST_TOOL_MARKER,
             )
