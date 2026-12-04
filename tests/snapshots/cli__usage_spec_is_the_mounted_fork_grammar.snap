@@ -41,7 +41,7 @@ flag --input help="Fill this command's arguments from a document; `-` reads stdi
 }
 flag --input-format help="The document's format, which stdin needs; a file's extension names it otherwise" global=#true help_heading=Input {
     arg <NAME> {
-        choices yaml json
+        choices toml yaml jsonc json
     }
 }
 complete manifest type=path
