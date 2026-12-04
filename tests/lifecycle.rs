@@ -1992,15 +1992,15 @@ fn recovery_commands_survive_an_unreadable_tracked_manifest() {
 #[test]
 fn repository_input_limits_apply_and_warn_when_loosened() {
     let fixture = Fixture::new();
-    fs::create_dir_all(fixture.repo.join(".ctl")).unwrap();
-    let limits = fixture.repo.join(".ctl/input.yaml");
+    fs::create_dir_all(fixture.repo.join(".config")).unwrap();
+    let limits = fixture.repo.join(".config/input.yaml");
     // Keep the file out of the worktree check, which runs before the manifest
     // is read.
     let exclude = git_capture_dynamic(&fixture.repo, &["rev-parse", "--git-path", "info/exclude"]);
     let exclude = fixture.repo.join(exclude);
     fs::create_dir_all(exclude.parent().unwrap()).unwrap();
     let mut excluded = fs::read_to_string(&exclude).unwrap_or_default();
-    excluded.push_str(".ctl/input.yaml\n");
+    excluded.push_str(".config/input.yaml\n");
     fs::write(&exclude, excluded).unwrap();
 
     // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
@@ -2010,7 +2010,7 @@ fn repository_input_limits_apply_and_warn_when_loosened() {
         assert!(output.status.success());
         assert_eq!(
             String::from_utf8_lossy(&output.stderr),
-            "forkctl: warning: .ctl/input.yaml raises max_depth to 128, above the default 64\n"
+            "forkctl: warning: .config/input.yaml raises max_depth to 128, above the default 64\n"
         );
     }
 
@@ -2039,7 +2039,7 @@ fn repository_input_limits_apply_and_warn_when_loosened() {
         check["error"]["message"]
             .as_str()
             .unwrap()
-            .contains(".ctl/input.yaml"),
+            .contains(".config/input.yaml"),
         "{check}"
     );
     // An absent manifest is not blocked, so bootstrap does not blame the limits
@@ -2056,7 +2056,7 @@ fn repository_input_limits_apply_and_warn_when_loosened() {
         !init["error"]["message"]
             .as_str()
             .unwrap_or_default()
-            .contains(".ctl/input.yaml"),
+            .contains(".config/input.yaml"),
         "{init}"
     );
 }

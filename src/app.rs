@@ -59,9 +59,9 @@ impl App {
         // refresh pops them. Restore the last snapshot so `mise run fork`
         // and operation continue/abort stay usable.
         restore_workspace_bootstrap(&repo);
-        // A malformed .ctl/input.yaml blocks a YAML manifest like an unreadable
-        // one, so operation status, continue, and abort still run from
-        // the snapshot.
+        // A malformed .config/input.<ext> blocks a YAML manifest like an
+        // unreadable one, so operation status, continue, and abort still run
+        // from the snapshot.
         let (input_warnings, input_error) = match input::use_repo_limits(&repo) {
             Ok(loosened) => (loosened.iter().map(ToString::to_string).collect(), None),
             Err(error) => (Vec::new(), Some(error.to_string())),
