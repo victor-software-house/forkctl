@@ -124,11 +124,7 @@ fn repository_and_manifest() -> Option<(PathBuf, PathBuf)> {
     let manifest = env::var_os("FORKCTL_MANIFEST")
         .filter(|value| !value.is_empty())
         .map_or_else(|| PathBuf::from("patches/fork.yaml"), PathBuf::from);
-    let manifest = if manifest.is_absolute() {
-        manifest
-    } else {
-        repo.join(manifest)
-    };
+    let manifest = if manifest.is_absolute() { manifest } else { repo.join(manifest) };
     Some((repo, manifest))
 }
 
@@ -142,9 +138,5 @@ fn git_private(repo: &Path, relative: &str) -> Option<PathBuf> {
     }
     let value = String::from_utf8(output.stdout).ok()?;
     let path = PathBuf::from(value.trim());
-    Some(if path.is_absolute() {
-        path
-    } else {
-        repo.join(path)
-    })
+    Some(if path.is_absolute() { path } else { repo.join(path) })
 }

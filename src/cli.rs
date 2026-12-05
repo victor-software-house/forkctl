@@ -475,11 +475,7 @@ impl Cli {
             },
             Command::Status => request(ApiRequest::Status(EmptyArgs::default())),
             Command::Check(args) => request(ApiRequest::Check(CheckArgs {
-                scope: if args.staged {
-                    CheckScope::Staged
-                } else {
-                    CheckScope::Repository
-                },
+                scope: if args.staged { CheckScope::Staged } else { CheckScope::Repository },
                 patch: args.patch,
             })),
             Command::Patch { command } => patch_action(command)?,
@@ -765,9 +761,5 @@ fn declared_checks(
 }
 
 fn mode(dry_run: bool) -> ExecutionMode {
-    if dry_run {
-        ExecutionMode::Plan
-    } else {
-        ExecutionMode::Execute
-    }
+    if dry_run { ExecutionMode::Plan } else { ExecutionMode::Execute }
 }

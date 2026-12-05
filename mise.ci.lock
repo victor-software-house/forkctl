@@ -19,26 +19,3 @@ checksum = "sha256:407793b3a811d4d25f0da008bcead5e3ce9eab18c4554002714c6c288bc66
 checksum_source = "mise-versions"
 url = "https://github.com/victor-software-house/qctl/releases/download/v0.6.0/qctl_0.6.0_macos_arm64.tar.gz"
 url_api = "https://api.github.com/repos/victor-software-house/qctl/releases/assets/671129358"
-
-[[tools."github:victor-software-house/verctl"]]
-version = "0.8.6-rc.12"
-backend = "github:victor-software-house/verctl"
-specifiers = ["0.8.6-rc.12"]
-
-[tools."github:victor-software-house/verctl"."platforms.linux-arm64"]
-checksum = "sha256:7f6db0839c3f89772a8ec0af52673090d795a358eb00579783e2f341e1d24304"
-url = "https://github.com/victor-software-house/verctl/releases/download/v0.8.6-rc.12/verctl_0.8.6-rc.12_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/victor-software-house/verctl/releases/assets/806921682"
-provenance = "github-attestations"
-
-[tools."github:victor-software-house/verctl"."platforms.linux-x64"]
-checksum = "sha256:616933e8ca4eaf1cabc0c59ff2ed6a94d10fb0be442d07a4be649f14279823c2"
-url = "https://github.com/victor-software-house/verctl/releases/download/v0.8.6-rc.12/verctl_0.8.6-rc.12_linux_x64.tar.gz"
-url_api = "https://api.github.com/repos/victor-software-house/verctl/releases/assets/806921811"
-provenance = "github-attestations"
-
-[tools."github:victor-software-house/verctl"."platforms.macos-arm64"]
-checksum = "sha256:5382a15e0b865635484b8bcb47271f8a9a584b32fcbacaafd939530e93f7d12d"
-url = "https://github.com/victor-software-house/verctl/releases/download/v0.8.6-rc.12/verctl_0.8.6-rc.12_macos_arm64.tar.gz"
-url_api = "https://api.github.com/repos/victor-software-house/verctl/releases/assets/806921599"
-provenance = "github-attestations"

@@ -28,9 +28,9 @@ jobs:
       pull-requests: write # the Version PR without the App
       id-token: write # crates.io trusted publishing, and the packslip signature
       attestations: write # the build provenance of each tarball the packslip lists
-    uses: victor-software-house/verctl/.github/workflows/release.yml@a38374c24b22478be47a1015fb1474ba871b3660 # v0.8.6-rc.12
+    uses: victor-software-house/verctl/.github/workflows/release.yml@925081d40f3bcb178a844dbcc637a1fdf4b5116c # v0.10.0-rc.3
     with:
-      mise-version: 2026.11.16
+      mise-version: 2026.12.2
       mise-env: ci
       crates-io-trusted-publishing: true
     # The App token opens the Version PR so that its CI starts; a PR opened

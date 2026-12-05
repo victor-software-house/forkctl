@@ -1645,11 +1645,7 @@ fn publish_retry_verifies_completed_remote_refs_and_cleans_local_operation() {
         &["rev-parse", "--git-path", "forkctl/manifest.json"],
     );
     let snapshot = PathBuf::from(snapshot);
-    let snapshot = if snapshot.is_absolute() {
-        snapshot
-    } else {
-        fixture.repo.join(snapshot)
-    };
+    let snapshot = if snapshot.is_absolute() { snapshot } else { fixture.repo.join(snapshot) };
     assert!(!snapshot.exists());
 }
 
@@ -2155,7 +2151,7 @@ fn git_capture_dynamic(repo: &Path, args: &[&str]) -> String {
 }
 
 fn git_ok_dynamic(repo: &Path, args: &[&str]) {
-    let output = support::isolated_command(repo, "git")
+    let output = isolated_command(repo, "git")
         .args(args)
         .current_dir(repo)
         .output()
@@ -2170,7 +2166,7 @@ fn git_ok_dynamic(repo: &Path, args: &[&str]) {
 }
 
 fn capture(repo: &Path, program: &str, args: &[&str]) -> String {
-    let output = support::isolated_command(repo, program)
+    let output = isolated_command(repo, program)
         .args(args)
         .current_dir(repo)
         .output()
@@ -2193,7 +2189,7 @@ fn stg_top_commit(repo: &Path) -> String {
 }
 
 fn stg_ok_dynamic(repo: &Path, args: &[&str]) {
-    let output = support::isolated_command(repo, "stg")
+    let output = isolated_command(repo, "stg")
         .args(args)
         .current_dir(repo)
         .output()
@@ -2349,21 +2345,7 @@ fn declared_check_catches_an_upstream_case_the_patch_never_covered() {
     fs::create_dir_all(fixture.repo.join("fork-rules")).unwrap();
     fs::write(
         fixture.repo.join("fork-rules/unguarded-spawn.yml"),
-        r"id: unguarded-spawn
-language: rust
-severity: error
-message: spawn_terminal bypasses the downstream guard
-rule:
-  all:
-    - pattern: spawn_terminal($$$ARGS)
-    - not:
-        inside:
-          kind: function_item
-          has:
-            field: name
-            regex: ^spawn_terminal_guarded$
-          stopBy: end
-",
+        include_str!("fixtures/rules/unguarded-spawn.yml"),
     )
     .unwrap();
     fs::write(
@@ -2783,7 +2765,7 @@ fn fixture_processes_use_private_home_git_config_and_templates() {
     let fixture = Fixture::new();
     let sandbox = fixture.repo.parent().unwrap().join(".forkctl-test-env");
 
-    let environment = support::isolated_command(&fixture.repo, "sh")
+    let environment = isolated_command(&fixture.repo, "sh")
         .args([
             "-c",
             // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
@@ -2799,7 +2781,7 @@ fn fixture_processes_use_private_home_git_config_and_templates() {
     assert_eq!(values[2], "C");
     assert_eq!(values[3], "UTC");
 
-    let global = support::isolated_command(&fixture.repo, "git")
+    let global = isolated_command(&fixture.repo, "git")
         .args(["config", "--global", "--list"])
         .output()
         .unwrap();
@@ -3201,22 +3183,7 @@ const PROPOSAL_URL: &str = "https://github.com/example/downstream/pull/1";
 /// create` opens one, `pr view` prints the remote proposal's head commit and
 /// branch, and a `fail-<verb>` file makes that verb exit non-zero with a
 /// GitHub-style error.
-const GH_STUB: &str = r#"#!/bin/sh
-dir='@DIR@'
-{ for arg in "$@"; do printf '%s\n' "$arg"; done; printf '%s\n' '--end--'; } >> "$dir/calls"
-verb="$1-$2"
-if [ -e "$dir/fail-$verb" ]; then
-  echo "HTTP 404: Not Found" >&2
-  exit 1
-fi
-case "$verb" in
-  pr-list) if [ -e "$dir/open" ]; then cat "$dir/open"; fi ;;
-  pr-create) printf '%s\n' '@URL@' > "$dir/open"; printf '%s\n' '@URL@' ;;
-  pr-edit) printf '%s\n' "$3" ;;
-  pr-view) printf '%s forkctl/proposal/main\n' "$(git ls-remote origin refs/heads/forkctl/proposal/main | cut -f1)" ;;
-  *) echo "unexpected gh $*" >&2; exit 2 ;;
-esac
-"#;
+const GH_STUB: &str = include_str!("fixtures/stubs/gh.sh");
 
 struct GhStub {
     dir: PathBuf,

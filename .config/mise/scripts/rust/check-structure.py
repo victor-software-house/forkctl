@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Check Rust source file limits, directory counts, and integration test layout."""
+"""Check Rust source file limits, directory counts, and integration test layout.
+
+File line counts and flat directory counts are signals of missing module
+boundaries, not targets to chase by mechanical splitting.
+"""
 
 from __future__ import annotations
 
@@ -13,9 +17,17 @@ from pathlib import Path
 
 WARN_LIMIT = 500
 FAIL_LIMIT = 800
+WARN_DIR_FILES = 8
 MAX_DIR_FILES = 12
 SINGLE_INTEGRATION_BINARY = False
+CARGO_COMMENT_WARN_BLOCK = 6
+CARGO_COMMENT_MAX_BLOCK = 10
+CARGO_COMMENT_WARN_PERCENT = 40
+CARGO_COMMENT_MAX_PERCENT = 50
+CARGO_COMMENT_MIN_LINES = 20
 GENERATED_PATHS = []
+FIXTURE_PATHS = ["tests/fixtures/**", "crates/*/tests/fixtures/**"]
+CHECK_FIXTURE_SUFFIX = False
 BASELINE_FILE = Path("structure-baseline.toml")
 
 INLINE_TEST_MOD_RULE = r"""
@@ -124,11 +136,35 @@ def compile_globs(patterns: list[str], *, literal_separator: bool) -> list[re.Pa
 
 
 GENERATED_REGEXES = compile_globs(GENERATED_PATHS, literal_separator=False)
+FIXTURE_REGEXES = compile_globs(FIXTURE_PATHS, literal_separator=False)
+
+
+def is_fixture(path: Path) -> bool:
+    posix = path.as_posix()
+    return any(rx.match(posix) is not None for rx in FIXTURE_REGEXES)
+
+
+def has_generated_header(path: Path) -> bool:
+    try:
+        with path.open("r", encoding="utf-8", errors="ignore") as handle:
+            for _ in range(12):
+                line = handle.readline()
+                if not line:
+                    break
+                if line.startswith("// @generated"):
+                    return True
+                if not line.startswith("//"):
+                    return False
+    except OSError:
+        return False
+    return False
 
 
 def is_generated(path: Path) -> bool:
     posix = path.as_posix()
-    return any(rx.match(posix) is not None for rx in GENERATED_REGEXES)
+    return any(rx.match(posix) is not None for rx in GENERATED_REGEXES) or has_generated_header(
+        path
+    )
 
 
 def git_ls_files(*patterns: str) -> list[Path]:
@@ -306,18 +342,34 @@ def evaluate_files(
     return warnings, errors
 
 
-def evaluate_directories(dir_counts: dict[str, int], baseline: dict[str, int]) -> list[str]:
-    if MAX_DIR_FILES <= 0:
-        return []
+def evaluate_directories(
+    dir_counts: dict[str, int], baseline: dict[str, int]
+) -> tuple[list[str], list[str]]:
+    warnings: list[str] = []
     errors: list[str] = []
+    if MAX_DIR_FILES <= 0:
+        if WARN_DIR_FILES > 0:
+            for name, count in sorted(dir_counts.items()):
+                if count > WARN_DIR_FILES:
+                    warnings.append(
+                        f"▲ {name}: {count} source files (warns over {WARN_DIR_FILES})"
+                    )
+        return warnings, errors
     for name, count in sorted(dir_counts.items()):
-        if count <= MAX_DIR_FILES:
-            continue
-        limit = baseline.get(name)
-        if limit is None:
-            errors.append(f"✘ {name}: {count} source files exceeds limit {MAX_DIR_FILES}")
-        elif count > limit:
-            errors.append(f"✘ {name}: {count} source files grew past baseline {limit}")
+        if count > MAX_DIR_FILES:
+            limit = baseline.get(name)
+            if limit is None:
+                errors.append(
+                    f"✘ {name}: {count} source files exceeds limit {MAX_DIR_FILES} "
+                    "(group cohesive modules into subdirectories)"
+                )
+            elif count > limit:
+                errors.append(f"✘ {name}: {count} source files grew past baseline {limit}")
+        elif WARN_DIR_FILES > 0 and count > WARN_DIR_FILES:
+            warnings.append(
+                f"▲ {name}: {count} source files "
+                f"(warns over {WARN_DIR_FILES}, fails over {MAX_DIR_FILES})"
+            )
     for name, limit in sorted(baseline.items()):
         actual = dir_counts.get(name)
         if actual is None:
@@ -330,7 +382,7 @@ def evaluate_directories(dir_counts: dict[str, int], baseline: dict[str, int]) -
                 f"✘ {BASELINE_FILE}: stale directory entry {name} "
                 f"({actual} <= {MAX_DIR_FILES}, was {limit}); remove it"
             )
-    return errors
+    return warnings, errors
 
 
 def workspace_manifests() -> list[Path]:
@@ -379,14 +431,18 @@ def check_crate_integration(manifest: Path, crate_tests: list[Path]) -> list[str
     if package.get("autotests") is not False:
         errors.append(f"✘ {label}: missing autotests = false while tests/ has Rust files")
     declared = data.get("test", [])
-    valid = (
-        isinstance(declared, list)
-        and len(declared) == 1
-        and isinstance(declared[0], dict)
-        and declared[0].get("name") == "it"
-        and declared[0].get("path") == "tests/it/main.rs"
+    if not isinstance(declared, list) or not all(isinstance(entry, dict) for entry in declared):
+        errors.append(
+            f'✘ {label}: declare one [[test]] with name = "it" and path = "tests/it/main.rs"'
+        )
+        return errors
+    libtest_targets = [entry for entry in declared if entry.get("harness", True) is not False]
+    valid_libtest = (
+        len(libtest_targets) == 1
+        and libtest_targets[0].get("name") == "it"
+        and libtest_targets[0].get("path") == "tests/it/main.rs"
     )
-    if not valid:
+    if not valid_libtest:
         errors.append(
             f'✘ {label}: declare one [[test]] with name = "it" and path = "tests/it/main.rs"'
         )
@@ -415,6 +471,192 @@ def evaluate_integration_binaries(all_rs: list[Path]) -> list[str]:
     return errors
 
 
+def advance_toml_multiline_state(line: str, state: str | None) -> str | None:
+    idx = 0
+    length = len(line)
+    while idx < length:
+        if state is not None:
+            if state == '"""' and line[idx] == "\\":
+                idx += 2
+                continue
+            if line.startswith(state, idx):
+                state = None
+                idx += 3
+                continue
+            idx += 1
+            continue
+        ch = line[idx]
+        if ch == "#":
+            break
+        if line.startswith('"""', idx):
+            state = '"""'
+            idx += 3
+            continue
+        if line.startswith("'''", idx):
+            state = "'''"
+            idx += 3
+            continue
+        if ch == '"':
+            idx += 1
+            while idx < length:
+                if line[idx] == "\\":
+                    idx += 2
+                    continue
+                if line[idx] == '"':
+                    idx += 1
+                    break
+                idx += 1
+            continue
+        if ch == "'":
+            idx += 1
+            while idx < length and line[idx] != "'":
+                idx += 1
+            if idx < length:
+                idx += 1
+            continue
+        idx += 1
+    return state
+
+
+def is_document_features_comment(stripped: str) -> bool:
+    return (
+        stripped == "##"
+        or stripped.startswith("## ")
+        or stripped == "#!"
+        or stripped.startswith("#! ")
+    )
+
+
+def is_document_features_table(table: str) -> bool:
+    return (
+        table == "features"
+        or table == "dependencies"
+        or table.startswith("dependencies.")
+        or (
+            table.startswith("target.")
+            and (table.endswith(".dependencies") or ".dependencies." in table)
+        )
+    )
+
+
+def evaluate_cargo_manifest_comments(manifest: Path) -> tuple[list[str], list[str]]:
+    try:
+        lines = manifest.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return [], []
+    label = manifest.as_posix()
+    warnings: list[str] = []
+    errors: list[str] = []
+
+    multiline_state: str | None = None
+    current_table = ""
+    comment_rows: list[int] = []
+    non_blank = 0
+    for lineno, line in enumerate(lines, 1):
+        in_multiline = multiline_state is not None
+        stripped = line.strip()
+        if not in_multiline:
+            if not stripped:
+                continue
+            if stripped.startswith("#"):
+                if is_document_features_table(current_table) and is_document_features_comment(
+                    stripped
+                ):
+                    continue
+                non_blank += 1
+                comment_rows.append(lineno)
+                continue
+            if stripped.startswith("[") and not stripped.startswith("[["):
+                header = stripped.split("#", 1)[0].strip()
+                if header.startswith("[") and header.endswith("]"):
+                    current_table = header[1:-1].strip()
+            elif stripped.startswith("[["):
+                current_table = ""
+        if stripped or in_multiline:
+            non_blank += 1
+        multiline_state = advance_toml_multiline_state(line, multiline_state)
+
+    if CARGO_COMMENT_WARN_BLOCK > 0 or CARGO_COMMENT_MAX_BLOCK > 0:
+        idx = 0
+        while idx < len(comment_rows):
+            start_line = comment_rows[idx]
+            end = idx
+            while end + 1 < len(comment_rows) and comment_rows[end + 1] == comment_rows[end] + 1:
+                end += 1
+            block_len = comment_rows[end] - start_line + 1
+            if CARGO_COMMENT_MAX_BLOCK > 0 and block_len > CARGO_COMMENT_MAX_BLOCK:
+                errors.append(
+                    f"✘ {label}:{start_line}: comment block is {block_len} lines "
+                    f"(max {CARGO_COMMENT_MAX_BLOCK}; keep notes concise and move history to Git or docs)"
+                )
+            elif CARGO_COMMENT_WARN_BLOCK > 0 and block_len > CARGO_COMMENT_WARN_BLOCK:
+                warnings.append(
+                    f"▲ {label}:{start_line}: comment block is {block_len} lines "
+                    f"(warns over {CARGO_COMMENT_WARN_BLOCK}, fails over {CARGO_COMMENT_MAX_BLOCK})"
+                )
+            idx = end + 1
+
+    if (
+        (CARGO_COMMENT_WARN_PERCENT > 0 or CARGO_COMMENT_MAX_PERCENT > 0)
+        and non_blank >= CARGO_COMMENT_MIN_LINES
+    ):
+        comment_count = len(comment_rows)
+        percent = (comment_count * 100) // non_blank
+        if (
+            CARGO_COMMENT_MAX_PERCENT > 0
+            and comment_count * 100 > CARGO_COMMENT_MAX_PERCENT * non_blank
+        ):
+            errors.append(
+                f"✘ {label}: {percent}% comment lines ({comment_count}/{non_blank}) "
+                f"exceeds max {CARGO_COMMENT_MAX_PERCENT}%"
+            )
+        elif (
+            CARGO_COMMENT_WARN_PERCENT > 0
+            and comment_count * 100 > CARGO_COMMENT_WARN_PERCENT * non_blank
+        ):
+            warnings.append(
+                f"▲ {label}: {percent}% comment lines ({comment_count}/{non_blank}, "
+                f"warns over {CARGO_COMMENT_WARN_PERCENT}%, fails over {CARGO_COMMENT_MAX_PERCENT}%)"
+            )
+
+    return warnings, errors
+
+
+def evaluate_cargo_comments() -> tuple[list[str], list[str]]:
+    if (
+        CARGO_COMMENT_WARN_BLOCK == 0
+        and CARGO_COMMENT_MAX_BLOCK == 0
+        and CARGO_COMMENT_WARN_PERCENT == 0
+        and CARGO_COMMENT_MAX_PERCENT == 0
+    ):
+        return [], []
+    manifests = workspace_manifests()
+    root = Path("Cargo.toml")
+    if root.is_file() and root not in manifests:
+        manifests = [root, *manifests]
+    warnings: list[str] = []
+    errors: list[str] = []
+    for manifest in manifests:
+        w, e = evaluate_cargo_manifest_comments(manifest)
+        warnings.extend(w)
+        errors.extend(e)
+    return warnings, errors
+
+
+def evaluate_fixture_suffixes() -> list[str]:
+    if not CHECK_FIXTURE_SUFFIX or not FIXTURE_REGEXES:
+        return []
+    errors: list[str] = []
+    for path in git_ls_files():
+        if is_fixture(path) and path.name.endswith(".fixture"):
+            real_name = path.name.removesuffix(".fixture")
+            errors.append(
+                f"✘ {path.as_posix()}: rename to {real_name} "
+                "(fixture directories already skip linters; do not add a .fixture suffix)"
+            )
+    return errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check Rust structural limits.")
     parser.add_argument(
@@ -424,7 +666,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    all_rs = [p for p in git_ls_files("*.rs") if not is_generated(p)]
+    all_rs = [p for p in git_ls_files("*.rs") if not is_generated(p) and not is_fixture(p)]
     src_files = [p for p in all_rs if "src" in p.parts]
     measured = measure_files(src_files)
     dir_counts = count_dir_files(measured)
@@ -434,8 +676,14 @@ def main() -> int:
 
     file_baseline, dir_baseline = load_baseline(BASELINE_FILE)
     warnings, errors = evaluate_files(measured, file_baseline)
-    errors.extend(evaluate_directories(dir_counts, dir_baseline))
+    dir_warnings, dir_errors = evaluate_directories(dir_counts, dir_baseline)
+    cargo_warnings, cargo_errors = evaluate_cargo_comments()
+    warnings.extend(dir_warnings)
+    warnings.extend(cargo_warnings)
+    errors.extend(dir_errors)
+    errors.extend(cargo_errors)
     errors.extend(evaluate_integration_binaries(all_rs))
+    errors.extend(evaluate_fixture_suffixes())
     for line in warnings:
         print(line, file=sys.stderr)
     for line in errors:
