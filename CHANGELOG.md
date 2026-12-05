@@ -1,5 +1,10 @@
 # Changelog
 
+## forkctl 0.1.5
+
+- Upgrade `ctl-core` to `0.8.0-rc.7`, moving repository input-limits discovery from `.ctl/input.yaml` to `.config/input.<ext>` (default `.config/input.toml`, also `.yaml`, `.yml`, `.jsonc`, and `.json`) and picking up OSC 8 terminal hyperlinks ([#202](https://github.com/victor-software-house/forkctl/pull/202)).
+- Upgrade `ctl-core` from `0.8.0-rc.7` to stable `0.8.0` ([#203](https://github.com/victor-software-house/forkctl/pull/203)).
+
 ## forkctl 0.1.4
 
 - The served `fork` task installs forkctl through mise's `packslip:` backend, so mise reads the signed manifest, picks the glibc or musl build, and verifies the signature.
