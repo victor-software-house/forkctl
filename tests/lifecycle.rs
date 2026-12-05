@@ -2151,7 +2151,7 @@ fn git_capture_dynamic(repo: &Path, args: &[&str]) -> String {
 }
 
 fn git_ok_dynamic(repo: &Path, args: &[&str]) {
-    let output = support::isolated_command(repo, "git")
+    let output = isolated_command(repo, "git")
         .args(args)
         .current_dir(repo)
         .output()
@@ -2166,7 +2166,7 @@ fn git_ok_dynamic(repo: &Path, args: &[&str]) {
 }
 
 fn capture(repo: &Path, program: &str, args: &[&str]) -> String {
-    let output = support::isolated_command(repo, program)
+    let output = isolated_command(repo, program)
         .args(args)
         .current_dir(repo)
         .output()
@@ -2189,7 +2189,7 @@ fn stg_top_commit(repo: &Path) -> String {
 }
 
 fn stg_ok_dynamic(repo: &Path, args: &[&str]) {
-    let output = support::isolated_command(repo, "stg")
+    let output = isolated_command(repo, "stg")
         .args(args)
         .current_dir(repo)
         .output()
@@ -2765,7 +2765,7 @@ fn fixture_processes_use_private_home_git_config_and_templates() {
     let fixture = Fixture::new();
     let sandbox = fixture.repo.parent().unwrap().join(".forkctl-test-env");
 
-    let environment = support::isolated_command(&fixture.repo, "sh")
+    let environment = isolated_command(&fixture.repo, "sh")
         .args([
             "-c",
             // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
@@ -2781,7 +2781,7 @@ fn fixture_processes_use_private_home_git_config_and_templates() {
     assert_eq!(values[2], "C");
     assert_eq!(values[3], "UTC");
 
-    let global = support::isolated_command(&fixture.repo, "git")
+    let global = isolated_command(&fixture.repo, "git")
         .args(["config", "--global", "--list"])
         .output()
         .unwrap();

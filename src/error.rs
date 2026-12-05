@@ -2,12 +2,12 @@ use std::ffi::OsString;
 use std::fmt::Display;
 use std::path::Path;
 use std::process::Output;
-use std::{error, fmt, result};
+use std::{error, fmt};
 
 use crate::protocol::{ApiError, ApiErrorCode, CheckFinding, ErrorDetails};
 use crate::state::OperationState;
 
-pub(crate) type AppResult<T> = result::Result<T, AppError>;
+pub(crate) type AppResult<T> = Result<T, AppError>;
 
 #[derive(Debug)]
 pub(crate) enum AppError {
@@ -65,7 +65,7 @@ impl From<DomainError> for AppError {
     }
 }
 
-impl fmt::Display for AppError {
+impl Display for AppError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Domain { error, .. } => error.fmt(formatter),
@@ -85,7 +85,7 @@ pub(crate) trait InternalResultExt<T> {
     fn internal(self, context: impl Display + Send + Sync + 'static) -> AppResult<T>;
 }
 
-impl<T, E> InternalResultExt<T> for result::Result<T, E>
+impl<T, E> InternalResultExt<T> for Result<T, E>
 where
     E: Into<anyhow::Error>,
 {
@@ -286,7 +286,7 @@ impl DomainError {
 
     pub(crate) fn publication_restoration_failed(
         publication: &Self,
-        restoration: impl fmt::Display,
+        restoration: impl Display,
     ) -> Self {
         let mut combined = publication.clone();
         combined.message = format!(
@@ -420,7 +420,7 @@ impl DomainError {
     }
 }
 
-impl fmt::Display for DomainError {
+impl Display for DomainError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.message)
     }
