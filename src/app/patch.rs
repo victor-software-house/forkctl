@@ -766,11 +766,7 @@ impl App {
             .into());
         }
         let commit = self.patch_commit(&patch.name)?;
-        let command = if disable {
-            "patch.disable"
-        } else {
-            "patch.remove"
-        };
+        let command = if disable { "patch.disable" } else { "patch.remove" };
         let plan = MutationPlan {
             command: command.into(),
             reads: vec![self.manifest_path.display().to_string(), commit.clone()],
@@ -787,11 +783,8 @@ impl App {
         if mode == ExecutionMode::Plan {
             return Ok(CommandResult::Plan(plan));
         }
-        let journal_command = if disable {
-            JournalCommand::PatchDisable
-        } else {
-            JournalCommand::PatchRemove
-        };
+        let journal_command =
+            if disable { JournalCommand::PatchDisable } else { JournalCommand::PatchRemove };
         let mut operation = self.create_operation(journal_command, None)?;
         operation.phase = "removing".into();
         operation.intent = Some(OperationIntent::Transition {

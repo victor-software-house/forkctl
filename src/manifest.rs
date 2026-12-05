@@ -783,11 +783,7 @@ impl Patch {
     /// Files a check observes: its own globs, or the declaring patch's scope by
     /// default.
     pub(crate) fn check_globs<'a>(&'a self, check: &'a Check) -> &'a [String] {
-        if check.glob.is_empty() {
-            &self.scope
-        } else {
-            &check.glob
-        }
+        if check.glob.is_empty() { &self.scope } else { &check.glob }
     }
 
     pub(crate) fn owns(&self, path: &str) -> bool {

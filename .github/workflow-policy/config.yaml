@@ -14,22 +14,14 @@
 # covers the whole file. An entry with no reason excepts nothing, and an excepted
 # finding is reported as a warning that names the reason.
 workflow_policy:
-  # mise_env:
-  #   profiles: [ci, release]
-  # labels:
-  #   allowed: [corp-runner-large]
-  # concurrency:
-  #   endings: ["${{ github.ref }}"]
   exceptions:
-    - rule: pins
-      file: release.yml
-      reason: verctl 0.8.6-rc.12 is a candidate, and the rule reads a release comment only as vX.Y.Z; drop this when the rule takes a semver prerelease
-  # exceptions:
-  #   - rule: permissions
-  #     file: release.yml
-  #     reason: publishes the release with the workflow token
-  #   - rule: mise_env
-  #     file: ci.yml
-  #     job: bench
-  #     step: probe
-  #     reason: measures the dev profile's install
+    - rule: scripts
+      file: release-macos.yml
+      job: verify
+      step: Verify managed Rust installation
+      reason: verifies the managed rustup and sysroot paths directly under mise x before any mise task runs
+    - rule: scripts
+      file: mounted-task.yml
+      job: run
+      step: Run the released fork task
+      reason: runs with mise install disabled inside a fresh temporary consumer directory outside the repository checkout

@@ -232,11 +232,7 @@ fn schema_commands() -> BTreeSet<String> {
 
 fn snapshot(repo: &Path) -> RepoSnapshot {
     let git_dir = PathBuf::from(capture_ok(repo, "git", &["rev-parse", "--git-dir"]));
-    let git_dir = if git_dir.is_absolute() {
-        git_dir
-    } else {
-        repo.join(git_dir)
-    };
+    let git_dir = if git_dir.is_absolute() { git_dir } else { repo.join(git_dir) };
     let mut worktree = Vec::new();
     snapshot_files(repo, repo, Some(".git"), &mut worktree);
     let mut git_metadata = Vec::new();

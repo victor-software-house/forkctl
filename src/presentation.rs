@@ -280,11 +280,7 @@ fn plan_fields(result: &MutationPlan) -> Fields {
         .row("paths", display_list(&result.paths))
         .row(
             "confirmation",
-            if result.requires_confirmation {
-                "required"
-            } else {
-                "not required"
-            },
+            if result.requires_confirmation { "required" } else { "not required" },
         )
 }
 
@@ -439,11 +435,7 @@ fn append_patch_rows(document: Document, patches: &[PatchSummary]) -> Document {
                 patch.name.clone(),
                 format!("{:?}", patch.layer).to_lowercase(),
                 patch.commit.clone().unwrap_or_else(|| "draft".into()),
-                if patch.active {
-                    "yes".into()
-                } else {
-                    String::new()
-                },
+                if patch.active { "yes".into() } else { String::new() },
             ])
         },
     );
@@ -513,9 +505,5 @@ fn present_error(command: &str, error: &ApiError) -> Document {
 }
 
 fn display_list(values: &[String]) -> String {
-    if values.is_empty() {
-        "none".into()
-    } else {
-        values.join(", ")
-    }
+    if values.is_empty() { "none".into() } else { values.join(", ") }
 }

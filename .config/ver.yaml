@@ -46,7 +46,7 @@ runners:
 # The committed packslip manifest: the forkctl executable, its completions and
 # its skill. The release signs it into packslip.sigstore.json, so mise's
 # packslip backend installs, locks and completes forkctl.
-packslip: { manifest: .ctl/packslip.toml }
+packslip: { manifest: .config/packslip.toml }
 
 # One key per host binary; the name is the job and the platform. Each release
 # carries a glibc and a musl build for Linux x64 and arm64, so five tarballs

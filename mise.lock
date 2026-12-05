@@ -159,29 +159,6 @@ checksum = "sha256:407793b3a811d4d25f0da008bcead5e3ce9eab18c4554002714c6c288bc66
 url = "https://github.com/victor-software-house/qctl/releases/download/v0.6.0/qctl_0.6.0_macos_arm64.tar.gz"
 url_api = "https://api.github.com/repos/victor-software-house/qctl/releases/assets/671129358"
 
-[[tools."github:victor-software-house/verctl"]]
-version = "0.8.6-rc.12"
-backend = "github:victor-software-house/verctl"
-specifiers = ["0.8.6-rc.12"]
-
-[tools."github:victor-software-house/verctl"."platforms.linux-arm64"]
-checksum = "sha256:7f6db0839c3f89772a8ec0af52673090d795a358eb00579783e2f341e1d24304"
-url = "https://github.com/victor-software-house/verctl/releases/download/v0.8.6-rc.12/verctl_0.8.6-rc.12_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/victor-software-house/verctl/releases/assets/806921682"
-provenance = "github-attestations"
-
-[tools."github:victor-software-house/verctl"."platforms.linux-x64"]
-checksum = "sha256:616933e8ca4eaf1cabc0c59ff2ed6a94d10fb0be442d07a4be649f14279823c2"
-url = "https://github.com/victor-software-house/verctl/releases/download/v0.8.6-rc.12/verctl_0.8.6-rc.12_linux_x64.tar.gz"
-url_api = "https://api.github.com/repos/victor-software-house/verctl/releases/assets/806921811"
-provenance = "github-attestations"
-
-[tools."github:victor-software-house/verctl"."platforms.macos-arm64"]
-checksum = "sha256:5382a15e0b865635484b8bcb47271f8a9a584b32fcbacaafd939530e93f7d12d"
-url = "https://github.com/victor-software-house/verctl/releases/download/v0.8.6-rc.12/verctl_0.8.6-rc.12_macos_arm64.tar.gz"
-url_api = "https://api.github.com/repos/victor-software-house/verctl/releases/assets/806921599"
-provenance = "github-attestations"
-
 [[tools.jq]]
 version = "1.8.2"
 backend = "aqua:jqlang/jq"
@@ -250,6 +227,29 @@ checksum = "sha256:e8fd3f7dcff328470ce161cad92d64352ea50c33ff63deabe318a826a3dc6
 url = "https://github.com/jdx/mr-boxington/releases/download/v1.31.0/mbx-aarch64-apple-darwin.tar.gz"
 signer = "sigstore-oidc:https://github.com/jdx/mr-boxington/.github/workflows/release.yml"
 repository_ids = { repository = "1340721957" }
+
+[[tools."packslip:victor-software-house/verctl"]]
+version = "0.10.0-rc.3"
+backend = "packslip:victor-software-house/verctl"
+specifiers = ["0.10.0-rc.3"]
+
+[tools."packslip:victor-software-house/verctl"."platforms.linux-arm64"]
+checksum = "sha256:02d7b12b7ecf15843cadf1d79145f9acc1b92c2720b9487a58147510672d69c5"
+url = "https://github.com/victor-software-house/verctl/releases/download/v0.10.0-rc.3/ver_0.10.0-rc.3_linux_arm64.tar.gz"
+signer = "sigstore-oidc:https://github.com/victor-software-house/verctl/.github/workflows/release.yml"
+repository_ids = { repository = "1336420517" }
+
+[tools."packslip:victor-software-house/verctl"."platforms.linux-x64"]
+checksum = "sha256:fd10ad5556ff4d469534cae4d52f037cc6356b73854ad736187a7e571ecc7966"
+url = "https://github.com/victor-software-house/verctl/releases/download/v0.10.0-rc.3/ver_0.10.0-rc.3_linux_x64.tar.gz"
+signer = "sigstore-oidc:https://github.com/victor-software-house/verctl/.github/workflows/release.yml"
+repository_ids = { repository = "1336420517" }
+
+[tools."packslip:victor-software-house/verctl"."platforms.macos-arm64"]
+checksum = "sha256:3bc7e33e0e7963859d93435d24548072344feb6256c2f741a542381503888f10"
+url = "https://github.com/victor-software-house/verctl/releases/download/v0.10.0-rc.3/ver_0.10.0-rc.3_macos_arm64.tar.gz"
+signer = "sigstore-oidc:https://github.com/victor-software-house/verctl/.github/workflows/release.yml"
+repository_ids = { repository = "1336420517" }
 
 [[tools.rust]]
 version = "1.100.0"

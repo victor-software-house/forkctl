@@ -51,6 +51,16 @@ queue:
       - structure-baseline.toml grandfathers src/app.rs (1217), src/app/patch.rs (1164), src/app/publish.rs (831), src/manifest.rs (927), src/protocol.rs (811), and src directory (18 files).
       - Scoped ast-grep-ignore comments tagged TODO(FRK-045) cover include-parent-path, inline-test-module, concat-macro, serde-buffered-input, and no-escaped-newline in src/, tests/, and xtask/.
       - Cargo.toml and clippy.toml defer the 14 post-v0.0.154 template Clippy denials and max-fn-params-bools = 0.
+
+  - id: FRK-046
+    title: Adopt declarative test fixtures, insta snapshots, and rust_declarative_tests
+    scope: tests/, Cargo.toml, .copier-answers.yml
+    outcome: >-
+      Replace imperative TempDir/fs::write and contains-chain assertions with
+      ctl-fixture builders and insta snapshots so rust_declarative_tests can stay enabled.
+    blocked_by: []
+    acceptance:
+      - rust_declarative_tests is true in .copier-answers.yml and mise run lint:patterns passes with zero errors.
 horizon:
   - id: FRK-009
     title: Install StGit without compiling it

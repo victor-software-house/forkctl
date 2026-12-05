@@ -1645,11 +1645,7 @@ fn publish_retry_verifies_completed_remote_refs_and_cleans_local_operation() {
         &["rev-parse", "--git-path", "forkctl/manifest.json"],
     );
     let snapshot = PathBuf::from(snapshot);
-    let snapshot = if snapshot.is_absolute() {
-        snapshot
-    } else {
-        fixture.repo.join(snapshot)
-    };
+    let snapshot = if snapshot.is_absolute() { snapshot } else { fixture.repo.join(snapshot) };
     assert!(!snapshot.exists());
 }
 
@@ -2349,21 +2345,7 @@ fn declared_check_catches_an_upstream_case_the_patch_never_covered() {
     fs::create_dir_all(fixture.repo.join("fork-rules")).unwrap();
     fs::write(
         fixture.repo.join("fork-rules/unguarded-spawn.yml"),
-        r"id: unguarded-spawn
-language: rust
-severity: error
-message: spawn_terminal bypasses the downstream guard
-rule:
-  all:
-    - pattern: spawn_terminal($$$ARGS)
-    - not:
-        inside:
-          kind: function_item
-          has:
-            field: name
-            regex: ^spawn_terminal_guarded$
-          stopBy: end
-",
+        include_str!("fixtures/rules/unguarded-spawn.yml"),
     )
     .unwrap();
     fs::write(
@@ -3201,22 +3183,7 @@ const PROPOSAL_URL: &str = "https://github.com/example/downstream/pull/1";
 /// create` opens one, `pr view` prints the remote proposal's head commit and
 /// branch, and a `fail-<verb>` file makes that verb exit non-zero with a
 /// GitHub-style error.
-const GH_STUB: &str = r#"#!/bin/sh
-dir='@DIR@'
-{ for arg in "$@"; do printf '%s\n' "$arg"; done; printf '%s\n' '--end--'; } >> "$dir/calls"
-verb="$1-$2"
-if [ -e "$dir/fail-$verb" ]; then
-  echo "HTTP 404: Not Found" >&2
-  exit 1
-fi
-case "$verb" in
-  pr-list) if [ -e "$dir/open" ]; then cat "$dir/open"; fi ;;
-  pr-create) printf '%s\n' '@URL@' > "$dir/open"; printf '%s\n' '@URL@' ;;
-  pr-edit) printf '%s\n' "$3" ;;
-  pr-view) printf '%s forkctl/proposal/main\n' "$(git ls-remote origin refs/heads/forkctl/proposal/main | cut -f1)" ;;
-  *) echo "unexpected gh $*" >&2; exit 2 ;;
-esac
-"#;
+const GH_STUB: &str = include_str!("fixtures/stubs/gh.sh");
 
 struct GhStub {
     dir: PathBuf,

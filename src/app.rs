@@ -1140,11 +1140,7 @@ fn relative_to(repo: &Path, path: &Path) -> Result<String> {
 
 fn git_private_path(repo: &Path, relative: &str) -> Result<PathBuf> {
     let path = PathBuf::from(capture(repo, "git", ["rev-parse", "--git-path", relative])?);
-    Ok(if path.is_absolute() {
-        path
-    } else {
-        repo.join(path)
-    })
+    Ok(if path.is_absolute() { path } else { repo.join(path) })
 }
 
 const WORKSPACE_BOOTSTRAP_FILES: &[&str] = &["mise.toml", "mise.lock"];
