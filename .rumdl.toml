@@ -39,5 +39,6 @@ extend-enable = ["MD051", "MD052", "MD057"]
 "README.md" = ["MD033"]
 # Plan steps label their Change and Proof lists in bold.
 "goals/**/plan.md" = ["MD036"]
-# An archived spec keeps the trailing space its code span records.
-"openspec/changes/archive/**" = ["MD038"]
+# Archived OpenSpec changes keep historical code spans and relative links that
+# may point to files that were later moved or deleted.
+"openspec/changes/archive/**" = ["MD038", "MD057"]

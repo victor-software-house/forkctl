@@ -14,7 +14,7 @@ Clap and the local JSON API execute the same typed handlers. Domain modules neve
 ## Consumer setup
 
 ```toml
-min_version = "2026.12.2"
+min_version = "2026.12.4"
 
 [settings]
 experimental = true

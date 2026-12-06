@@ -4,11 +4,14 @@
 # `mise run check:structure -- --write-baseline`.
 
 [files]
-"src/app.rs" = 1217
-"src/app/patch.rs" = 1164
+"src/app.rs" = 1213
+"src/app/patch.rs" = 1157
 "src/app/publish.rs" = 831
-"src/manifest.rs" = 926
+"src/manifest.rs" = 922
 "src/protocol.rs" = 811
 
 [directories]
 "src" = 18
+
+[test_files]
+"tests/lifecycle.rs" = 3914
