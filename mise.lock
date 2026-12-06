@@ -228,6 +228,26 @@ url = "https://github.com/jdx/mr-boxington/releases/download/v1.31.0/mbx-aarch64
 signer = "sigstore-oidc:https://github.com/jdx/mr-boxington/.github/workflows/release.yml"
 repository_ids = { repository = "1340721957" }
 
+[[tools.packslip]]
+version = "1.11.6"
+backend = "packslip:packslip.dev"
+specifiers = ["1.11.6"]
+
+[tools.packslip."platforms.linux-arm64"]
+checksum = "sha256:4b13f48f6ec4a019ef27edf7950e9b3fb64d6ec8f318ad948765d524084d17c9"
+url = "https://packslip.dev/v1.11.6/packslip-v1.11.6-linux-arm64.tar.xz"
+signer = "sigstore-oidc:https://github.com/jdx/packslip/.github/workflows/release.yml"
+
+[tools.packslip."platforms.linux-x64"]
+checksum = "sha256:cdbbb4469518f27188e352d36a590f61368a864b7e7a65b502801bbaf13f532c"
+url = "https://packslip.dev/v1.11.6/packslip-v1.11.6-linux-x64.tar.xz"
+signer = "sigstore-oidc:https://github.com/jdx/packslip/.github/workflows/release.yml"
+
+[tools.packslip."platforms.macos-arm64"]
+checksum = "sha256:ef09eff1ac9c26bd82f18233dd26e40d3a5aed4e9886f451bc178919e3b10953"
+url = "https://packslip.dev/v1.11.6/packslip-v1.11.6-darwin-arm64.tar.xz"
+signer = "sigstore-oidc:https://github.com/jdx/packslip/.github/workflows/release.yml"
+
 [[tools."packslip:victor-software-house/verctl"]]
 version = "0.10.0-rc.3"
 backend = "packslip:victor-software-house/verctl"
