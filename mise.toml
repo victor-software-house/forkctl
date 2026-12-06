@@ -1,5 +1,5 @@
 # The latest stable mise is the floor; CI pins the same version.
-min_version = "2026.12.2"
+min_version = "2026.12.4"
 
 [settings]
 # Every tool comes from the locks, whether a config file, a task or the command
@@ -44,7 +44,7 @@ jq = "1.8.2"
 "github:nextest-rs/nextest" = "cargo-nextest-0.9.143"
 usage = "7.3.0"
 gh = "2.95.0"
-"packslip:victor-software-house/verctl" = { version = "0.10.0-rc.3", lazy = true, lazy_bins = [
+"packslip:victor-software-house/verctl" = { version = "0.10.0-rc.7", lazy = true, lazy_bins = [
   "ver",
 ] }
 # The release run signs the tarballs into packslip.sigstore.json with this.
@@ -81,6 +81,8 @@ MBX_REMOTE_URL = """\
   {% elif bucket %}{{ bucket }}/1321933532\
   {% endif %}"""
 MBX_REMOTE_NAMESPACE = "{{ env.MBX_REMOTE_NAMESPACE | default(value='v1') }}"
+MBX_SUMMARY = "off"
+MBX_SAVINGS = "off"
 # specs:budget reads the word budget of each file kind from here.
 OPENSPEC_BUDGETS = "proposal=600 design=2500 tasks=1500 note=60 spec=1200 research=2500"
 
