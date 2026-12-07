@@ -41,6 +41,8 @@ use clap::CommandFactory;
 use cli::{Cli, CliAction, CompletionShell};
 use ctl_core::{App as Chassis, ColorMode, FormatName, View, format};
 use error::{AppError, AppResult};
+#[cfg(target_env = "musl")]
+use mimalloc::MiMalloc;
 use presentation::Report;
 use protocol::{
     ApiError, ApiErrorCode, ApiInvocation, ApiRequest, ApiResponse, CommandResult, ErrorDetails,
@@ -51,6 +53,10 @@ use usage::complete::CompleteOptions;
 
 const DEFAULT_MANIFEST: &str = "patches/fork.yaml";
 const INSTRUCTIONS: &str = include_str!("instructions.md");
+
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static GLOBAL: MiMalloc = MiMalloc;
 
 #[cfg(test)]
 mod operator_docs;
