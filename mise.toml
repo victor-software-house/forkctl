@@ -31,7 +31,7 @@ locked = true
 mr-boxington = "packslip:victor-software-house/mr-boxington"
 # Same backend under every mise version, so the lock does not change with the
 # mise that wrote it.
-usage = "aqua:jdx/usage"
+"usage" = "aqua:jdx/usage"
 
 # The toolchain lives here instead of in mise.dev.toml, because CI loads only
 # MISE_ENV=ci. The stable pin equals rust-toolchain.toml and rust-version.

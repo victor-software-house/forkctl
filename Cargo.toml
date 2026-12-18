@@ -176,7 +176,7 @@ ctl-core = { version = "=0.8.0", default-features = false, features = [
 globset = { version = "=0.4.19", default-features = false }
 schemars = "=1.2.2"
 serde = { version = "=1.0.230", features = ["derive"] }
-serde_json = "=1.0.151"
+serde_json = "=1.0.157"
 semver = "=1.0.28"
 shell-words = "=1.1.1"
 tempfile = "=3.27.0"
