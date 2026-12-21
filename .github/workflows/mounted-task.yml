@@ -44,9 +44,9 @@ jobs:
           ref: ${{ env.TAG }}
           persist-credentials: false
       - name: Install mise
-        uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.11
+          version: 2026.12.12
           install: false
       # A consumer with only the documented mise.toml, whose fork task is pinned to this
       # tag, installs the released binary and StGit and runs forkctl.
