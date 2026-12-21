@@ -198,4 +198,4 @@ ctl-core = { version = "=0.8.0", default-features = false, features = [
   "surface",
 ] }
 insta = { version = "=1.48.0", features = ["json", "filters"] }
-minijinja = { version = "=2.24.0", features = ["serde"] }
+minijinja = { version = "=3.1.0", features = ["serde"] }

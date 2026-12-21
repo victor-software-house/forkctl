@@ -298,7 +298,7 @@ dependencies = [
  "erased-serde",
  "garde",
  "indoc",
- "minijinja",
+ "minijinja 2.24.0",
  "serde",
  "serde_json",
 ]
@@ -444,7 +444,7 @@ dependencies = [
  "globset",
  "insta",
  "mimalloc",
- "minijinja",
+ "minijinja 3.1.0",
  "schemars",
  "semver",
  "serde",
@@ -648,6 +648,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "86886cf6dbf4e614b19c9a1eec9775f021869d7eadde0fc73921a81b90c9b4c9"
 dependencies = [
  "memo-map",
+ "serde",
+]
+
+[[package]]
+name = "minijinja"
+version = "3.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "509eeb2603a84eccabb4d75f6ec8ba23b46bbf441aaeb863d6b83a5887fd51e4"
+dependencies = [
  "serde",
 ]
 
