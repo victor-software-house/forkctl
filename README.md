@@ -360,10 +360,10 @@ With a manifest, `init` idempotently reconstructs StGit metadata, skips history 
 
 The portable [`forkctl` Agent Skill](skills/forkctl/SKILL.md) teaches compatible coding agents to use the installed CLI safely: explicit patch intent, staged capture, checks, operation recovery, rebase review, exact-lease publication, and typed automation.
 
-Clap remains the command grammar. Templates under `.ctl/operator/` retain skill
-and instruction prose while ctl-core `Surface` renders their shared mounted
-invocation/no-`--` rule and visible command inventory. Tests byte-compare both
-committed documents.
+Clap remains the command grammar. `templates/instructions.md.jinja` and
+`templates/SKILL.md.jinja` retain skill and instruction prose and the mounted
+invocation/no-`--` rule, and render the visible command inventory from
+ctl-core's `CommandCatalog`. Tests byte-compare both committed documents.
 
 List or install it with the [Skills CLI](https://skills.sh/):
 

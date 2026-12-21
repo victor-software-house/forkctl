@@ -1,12 +1,19 @@
-{%- from "ctl/invocation.md.jinja" import mounted_invocation -%}
-{%- from "ctl/commands.md.jinja" import command_inventory -%}
 # forkctl agent instructions
 
 `forkctl` maintains one explicit audited StGit downstream patch stack.
 
-{{ mounted_invocation(surface, ["status", "operation status"]) }}
+## Invocation
 
-{{ command_inventory(surface) | trim }}
+```sh
+mise run fork status
+mise run fork operation status
+```
+
+Never `mise run fork --`.
+
+The `--` in `#USAGE mount` is mise's completion bootstrap.
+
+{% include "partials/commands.md.jinja" %}
 
 Always use the consumer's mise-provisioned task. Never call a PATH-global
 `forkctl` or `stg` binary.
