@@ -1,0 +1,7 @@
+# Loaded when MISE_ENV contains `release`: the published verctl tarball, whose
+# `ver` the release workflow runs. Bump it with the workflow's pin.
+
+[tools]
+"packslip:victor-software-house/verctl" = { version = "0.10.0-rc.14", lazy = true, lazy_bins = [
+  "ver",
+] }
