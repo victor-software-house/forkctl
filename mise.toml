@@ -44,19 +44,19 @@ rust = [
 ]
 mr-boxington = "2.2.1-vsh.1"
 # forkctl's own tools.
-"cargo:stgit" = { version = "2.6.1", depends = ["rust"] }
+"cargo:stgit" = { version = "2.7.0", depends = ["rust"] }
 # test runs on nextest, and test:isolated runs it one test at a time.
 "github:nextest-rs/nextest" = "cargo-nextest-0.9.143"
-usage = "7.3.0"
-gh = "2.95.0"
+usage = "7.6.1"
+gh = "2.108.0"
 # The release run signs the tarballs into packslip.sigstore.json with this.
-packslip = { version = "1.11.6", lazy = true, lazy_bins = ["packslip"] }
+packslip = { version = "v1.12.1", lazy = true, lazy_bins = ["packslip"] }
 # Test-only: the declared-check lifecycle test exercises a real ast-grep command. Consumers
 # name their own tools in their own mise.toml; forkctl ships no check tooling.
-ast-grep = "0.45.0"
+ast-grep = "0.51.4"
 # Test-only: the hook-composition test runs a real lefthook, and CI loads no dev profile.
 # version:check keeps it equal to mise.dev.toml's, which arms the hooks.
-lefthook = "2.2.2"
+lefthook = "2.3.3"
 
 # The shared Rust tasks read their toolchains from here and name none.
 [env]
