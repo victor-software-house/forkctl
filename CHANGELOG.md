@@ -1,5 +1,9 @@
 # Changelog
 
+## forkctl [0.1.7](https://github.com/victor-software-house/forkctl/compare/v0.1.6...v0.1.7) - 2026-12-22
+
+- Build on `ctl-core` 0.9.0-rc.7: error text on a piped stderr is no longer wrapped, the `Usage:` line of a parse error no longer lists optional flags as required, and a failed run under GitHub Actions also writes an `::error::` annotation unless the output is JSON ([#219](https://github.com/victor-software-house/forkctl/pull/219)).
+
 ## forkctl [0.1.6](https://github.com/victor-software-house/forkctl/compare/v0.1.5...v0.1.6) - 2026-12-21
 
 - Use `mimalloc` on static `musl` Linux builds instead of the default `musl` heap ([#207](https://github.com/victor-software-house/forkctl/pull/207)).
