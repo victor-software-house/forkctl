@@ -185,10 +185,10 @@ usage-lib = { version = "=7.3.0", default-features = false, features = [
 ] }
 # serde-saphyr 2.1.1 with six patches, under its own library name, the
 # release ctl-core and yamled take, so forkctl links one serde-saphyr.
-serde-saphyr = { package = "vsh-serde-saphyr", version = "=0.0.6", default-features = false, features = [
+serde-saphyr = { package = "vsh-serde-saphyr", version = "=0.0.7", default-features = false, features = [
   "serialize",
 ] }
-yamled = "=0.0.14"
+yamled = "=0.0.15"
 
 [target.'cfg(target_env = "musl")'.dependencies]
 mimalloc = { version = "=0.1.52", default-features = false }

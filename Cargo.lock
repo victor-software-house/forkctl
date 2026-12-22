@@ -12,17 +12,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "annotate-snippets"
-version = "0.12.16"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f211a51805bc641f3ad5b7664c77d2547af685cc33b4cd8d31964027a46f13f1"
-dependencies = [
- "anstyle",
- "memchr",
- "unicode-width",
-]
-
-[[package]]
 name = "anstream"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -313,7 +302,7 @@ dependencies = [
  "rustix",
  "serde",
  "toml",
- "vsh-serde-saphyr 0.0.7",
+ "vsh-serde-saphyr",
 ]
 
 [[package]]
@@ -376,24 +365,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "34aa73646ffb006b8f5147f3dc182bd4bcb190227ce861fc4a4844bf8e3cb2c0"
 
 [[package]]
-name = "encoding_rs"
-version = "0.8.35"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "75030f3c4f45dafd7586dd6780965a8c7e8e285a5ecb86713e63a79c5b2766f3"
-dependencies = [
- "cfg-if",
-]
-
-[[package]]
-name = "encoding_rs_io"
-version = "0.1.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1cc3c5651fb62ab8aa3103998dade57efdd028544bd300516baa31840c252a83"
-dependencies = [
- "encoding_rs",
-]
-
-[[package]]
 name = "equivalent"
 version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -451,7 +422,7 @@ dependencies = [
  "shell-words",
  "tempfile",
  "usage-lib",
- "vsh-serde-saphyr 0.0.6",
+ "vsh-serde-saphyr",
  "yamled",
 ]
 
@@ -1067,30 +1038,16 @@ checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
 
 [[package]]
 name = "vsh-serde-saphyr"
-version = "0.0.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f128724dc325d437cb731cd187a6d6e009830cee57f98a3028c16da871cf649"
-dependencies = [
- "annotate-snippets",
- "base64",
- "encoding_rs_io",
- "granit-parser",
- "nohash-hasher",
- "num-traits",
- "serde_core",
- "smallvec",
- "zmij",
-]
-
-[[package]]
-name = "vsh-serde-saphyr"
 version = "0.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4a2dbf1e961e945a3edb6700e0b08edb3ec1bb0c14ef2aca9a61010ea723a80"
 dependencies = [
+ "base64",
  "granit-parser",
+ "nohash-hasher",
  "serde_core",
  "smallvec",
+ "zmij",
 ]
 
 [[package]]
@@ -1128,13 +1085,13 @@ dependencies = [
 
 [[package]]
 name = "yamled"
-version = "0.0.14"
+version = "0.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a72f0d534e9ad418db7408ffa313f787b2ed57fd80cbfb76b7c8e8c8ec7d34d0"
+checksum = "5e86d70aa68296869160528a213911def8355ef66329a2222469b90f58008dff"
 dependencies = [
  "granit-parser",
  "serde",
- "vsh-serde-saphyr 0.0.6",
+ "vsh-serde-saphyr",
 ]
 
 [[package]]
