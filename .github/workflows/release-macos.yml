@@ -36,9 +36,9 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
       - name: Install locked toolchain
-        uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: 2026.12.11
+          version: 2026.12.12
           # Manual gates prove provisioning without restoring an install cache.
           cache: ${{ github.event_name != 'workflow_dispatch' }}
       - name: Verify managed Rust installation
