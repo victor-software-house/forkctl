@@ -1,7 +1,7 @@
 # Markdown lint, checked by `mise run lint:md`.
 [global]
 # A release tool writes CHANGELOG.md; nobody edits it by hand. templates/ holds
-# Askama templates and src/instructions.md is rendered from .ctl/operator/, so
+# Askama templates and src/instructions.md is rendered from them, so
 # their layout is generated output instead of a document.
 # OpenSpec schema templates hold placeholders instead of Markdown to render,
 # so their links and anchors point nowhere yet.
