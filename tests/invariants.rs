@@ -39,7 +39,6 @@ fn every_mutation_has_a_typed_non_mutating_failure_case() {
     let schema_commands = schema_commands();
     let read_only = BTreeSet::from([
         "check".to_string(),
-        "instructions".to_string(),
         "operation.status".to_string(),
         "patch.list".to_string(),
         "patch.show".to_string(),

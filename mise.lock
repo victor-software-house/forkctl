@@ -157,9 +157,9 @@ url = "https://packslip.dev/v1.11.6/packslip-v1.11.6-darwin-arm64.tar.xz"
 signer = "sigstore-oidc:https://github.com/jdx/packslip/.github/workflows/release.yml"
 
 [[tools.rust]]
-version = "1.100.0"
+version = "1.100.1"
 backend = "core:rust"
-specifiers = ["1.100.0"]
+specifiers = ["1.100.1"]
 
 [tools.rust.options]
 components = "clippy"

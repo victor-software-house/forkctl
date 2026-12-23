@@ -1,5 +1,6 @@
 use ctl_core::{
-    Document, Fields, Notice as UiNotice, NoticeLevel, Outcome, Present, Section, Table, Text,
+    Column, Document, Fields, Notice as UiNotice, NoticeLevel, Outcome, Present, Section, Table,
+    Text,
 };
 use serde::{Serialize, Serializer};
 
@@ -118,9 +119,6 @@ fn present_response(response: &ApiResponse, update_notice: Option<&str>) -> Docu
             notices,
             ..
         } => {
-            if let CommandResult::Instructions(result) = result.as_ref() {
-                return Document::new().verbatim(result.markdown.clone());
-            }
             let mut document = Document::new().heading(format!("forkctl · {command}"));
             if *mode == ExecutionMode::Plan {
                 document = document.notice(UiNotice::new(
@@ -158,7 +156,6 @@ fn append_result(document: Document, result: &CommandResult) -> Document {
         CommandResult::Check(result) => append_check(document, result),
         CommandResult::PatchList(result) => append_patch_list(document, result),
         CommandResult::PatchShow(result) => append_patch_show(document, result),
-        CommandResult::Instructions(result) => document.verbatim(result.markdown.clone()),
         CommandResult::PatchCreate(result) => document
             .fields(Fields::new().row("active patch", result.active_patch.name().to_string())),
         CommandResult::PatchSelect(result) => document.fields(patch_select_fields(result)),
@@ -428,7 +425,13 @@ fn append_patch_rows(document: Document, patches: &[PatchSummary]) -> Document {
         return document.paragraph(Text::new().muted("no patches"));
     }
     let table = patches.iter().fold(
-        Table::new(["state", "patch", "layer", "commit", "active"]).id_column(1),
+        Table::new([
+            Column::text("state"),
+            Column::id("patch"),
+            Column::text("layer"),
+            Column::text("commit"),
+            Column::text("active"),
+        ]),
         |table, patch| {
             table.row([
                 patch.state.clone(),
@@ -496,7 +499,7 @@ fn present_error(command: &str, error: &ApiError) -> Document {
         fields = fields.row("caused by", cause.clone());
     }
     if let Some(command) = &error.suggested_command {
-        fields = fields.row("next", Text::new().token(command.clone()));
+        fields = fields.row("next", Text::new().code(command.clone()));
     }
     Document::new()
         .heading(format!("forkctl · {command} · error"))

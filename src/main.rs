@@ -26,6 +26,7 @@ mod process;
 mod proposal;
 mod protocol;
 mod report;
+mod skill;
 mod state;
 mod update;
 
@@ -46,28 +47,30 @@ use mimalloc::MiMalloc;
 use presentation::Report;
 use protocol::{
     ApiError, ApiErrorCode, ApiInvocation, ApiRequest, ApiResponse, CommandResult, ErrorDetails,
-    ExecutionMode, InstructionsResult, Outcome, PROTOCOL_VERSION,
+    ExecutionMode, Outcome, PROTOCOL_VERSION,
 };
 use usage::complete;
 use usage::complete::CompleteOptions;
 
 const DEFAULT_MANIFEST: &str = "patches/fork.yaml";
-const INSTRUCTIONS: &str = include_str!("instructions.md");
 
 #[cfg(target_env = "musl")]
 #[global_allocator]
 static GLOBAL: MiMalloc = MiMalloc;
 
-#[cfg(test)]
-mod operator_docs;
+fn chassis() -> Chassis<Cli> {
+    skill::configure_meta(
+        Chassis::<Cli>::new("forkctl")
+            .mounted_as("fork")
+            .skill(skill::doc())
+            .usage_spec(|command, bin| usage_spec(&command, bin))
+            .before_parse(complete_from_environment)
+            .view(select_view),
+    )
+}
 
 fn main() -> ExitCode {
-    Chassis::<Cli>::new("forkctl")
-        .mounted_as("fork")
-        .usage_spec(|command, bin| usage_spec(&command, bin))
-        .before_parse(complete_from_environment)
-        .view(select_view)
-        .run(execute_cli)
+    chassis().run(execute_cli)
 }
 
 fn complete_from_environment(args: &[OsString]) -> Option<ExitCode> {
@@ -139,10 +142,6 @@ fn execute(manifest: Option<&str>, request: ApiRequest, mode: ExecutionMode) -> 
         ))
         .into());
     }
-    // Instructions need no repository, so they return before discovery.
-    if matches!(request, ApiRequest::Instructions(_)) {
-        return Ok(Outcome::new(instructions()));
-    }
     let manifest = manifest.map_or_else(|| PathBuf::from(DEFAULT_MANIFEST), PathBuf::from);
     let mut app = App::discover(&manifest)?;
     // Every run names each limit the repository loosens; it is the operator's
@@ -173,16 +172,9 @@ fn execute(manifest: Option<&str>, request: ApiRequest, mode: ExecutionMode) -> 
         }
         ApiRequest::OperationContinue(_) => app.operation_continue(mode)?,
         ApiRequest::OperationAbort(args) => app.operation_abort(args.confirmed, mode)?,
-        ApiRequest::Instructions(_) => instructions(),
     };
     let operation_id = app.read_operation()?.map(|operation| operation.id);
     Ok(Outcome::new(result).with_optional_operation(operation_id))
-}
-
-fn instructions() -> CommandResult {
-    CommandResult::Instructions(InstructionsResult {
-        markdown: INSTRUCTIONS.to_string(),
-    })
 }
 
 fn run_api_call(manifest: Option<&str>) -> ApiResponse {

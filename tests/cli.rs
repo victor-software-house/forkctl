@@ -109,39 +109,99 @@ fn version_reports_package_version() {
 }
 
 #[test]
-fn instructions_work_outside_a_repository() {
+fn skill_stub_topics_and_describe_work_outside_a_repository() {
     let directory = tempfile::tempdir().unwrap();
-    let output = forkctl()
-        .arg("instructions")
+    let stub = forkctl()
+        .args(["skill", "--stub"])
         .current_dir(directory.path())
         .output()
         .unwrap();
-    assert!(output.status.success());
-    assert_eq!(output.stderr, b"");
-    let expected =
-        fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/instructions.md")).unwrap();
-    assert_eq!(output.stdout, expected);
+    assert!(
+        stub.status.success(),
+        "{}",
+        String::from_utf8_lossy(&stub.stderr)
+    );
+    assert_eq!(stub.stderr, b"");
+    let stub_text = String::from_utf8(stub.stdout).unwrap();
+    let frontmatter: Vec<&str> = stub_text
+        .lines()
+        .skip(1)
+        .take_while(|line| *line != "---")
+        .collect();
+    assert_eq!(stub_text.lines().next(), Some("---"), "{stub_text}");
+    assert_eq!(
+        frontmatter.first().copied(),
+        Some("name: forkctl"),
+        "{stub_text}"
+    );
+    assert!(
+        frontmatter
+            .iter()
+            .all(|line| !line.starts_with("version:") && !line.starts_with("stub-version:")),
+        "stub frontmatter must omit version keys: {stub_text}"
+    );
+
+    let tier2 = forkctl()
+        .arg("skill")
+        .current_dir(directory.path())
+        .output()
+        .unwrap();
+    assert!(
+        tier2.status.success(),
+        "{}",
+        String::from_utf8_lossy(&tier2.stderr)
+    );
+    let tier2_text = String::from_utf8(tier2.stdout).unwrap();
+    assert_eq!(tier2_text.lines().next(), Some("# forkctl"), "{tier2_text}");
+
+    let topic = forkctl()
+        .args(["skill", "patches"])
+        .current_dir(directory.path())
+        .output()
+        .unwrap();
+    assert!(
+        topic.status.success(),
+        "{}",
+        String::from_utf8_lossy(&topic.stderr)
+    );
+    let topic_text = String::from_utf8(topic.stdout).unwrap();
+    assert_eq!(
+        topic_text.lines().next(),
+        Some("# forkctl skill: patches"),
+        "{topic_text}"
+    );
+
+    let describe = forkctl()
+        .args(["describe", "--json"])
+        .current_dir(directory.path())
+        .output()
+        .unwrap();
+    assert!(
+        describe.status.success(),
+        "{}",
+        String::from_utf8_lossy(&describe.stderr)
+    );
+    let schema: serde_json::Value = serde_json::from_slice(&describe.stdout).unwrap();
+    assert_eq!(schema["name"], "forkctl");
 }
 
 /// Every long option reads `FORKCTL_<LONG>`, and the command line wins over
 /// the variable.
 #[test]
 fn variables_set_flags_under_the_command_line() {
-    let directory = tempfile::tempdir().unwrap();
-    let json = forkctl()
-        .arg("instructions")
+    let fixture = Fixture::new();
+    let json = support::forkctl_command(&fixture.repo)
+        .arg("status")
         .env("FORKCTL_FORMAT", "json")
-        .current_dir(directory.path())
         .output()
         .unwrap();
     assert!(json.status.success());
     let response: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
-    assert_eq!(response["command"], "instructions");
+    assert_eq!(response["command"], "status");
 
-    let pretty = forkctl()
-        .args(["--format", "pretty", "--color", "never", "instructions"])
+    let pretty = support::forkctl_command(&fixture.repo)
+        .args(["--format", "pretty", "--color", "never", "status"])
         .env("FORKCTL_FORMAT", "json")
-        .current_dir(directory.path())
         .output()
         .unwrap();
     assert!(pretty.status.success());
@@ -171,19 +231,17 @@ fn manifest_variable_selects_the_manifest() {
 
 #[test]
 fn quiet_suppresses_successful_human_output_only() {
-    let directory = tempfile::tempdir().unwrap();
-    let output = forkctl()
-        .args(["--quiet", "instructions"])
-        .current_dir(directory.path())
+    let fixture = Fixture::new();
+    let output = support::forkctl_command(&fixture.repo)
+        .args(["--quiet", "status"])
         .output()
         .unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"");
     assert_eq!(output.stderr, b"");
 
-    let json = forkctl()
-        .args(["--format", "json", "instructions"])
-        .current_dir(directory.path())
+    let json = support::forkctl_command(&fixture.repo)
+        .args(["--format", "json", "status"])
         .output()
         .unwrap();
     assert!(json.status.success());
@@ -191,7 +249,7 @@ fn quiet_suppresses_successful_human_output_only() {
     assert!(!json.stdout.contains(&b'\x1b'));
     let response: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(response["status"], "success");
-    assert_eq!(response["command"], "instructions");
+    assert_eq!(response["command"], "status");
 }
 
 #[test]
