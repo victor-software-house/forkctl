@@ -18,10 +18,6 @@ patterns:
   task:
     match: '"packslip:victor-software-house/forkctl" = "{version}"'
     occurrences: once
-  skill:
-    match: "version: {version}"
-    whole_line: true
-    occurrences: once
 
 pins:
   - file: examples/mise.toml
@@ -30,9 +26,6 @@ pins:
   - file: tasks/fork/fork
     package: forkctl
     patterns: [task]
-  - file: skills/forkctl/SKILL.md
-    package: forkctl
-    patterns: [skill]
 
 # GitHub's hosted Linux runners, free for a public repo. The arm64 one builds
 # the glibc linux-arm64 tarball natively. The x64 one is the built-in
@@ -63,6 +56,9 @@ packslip: { manifest: .config/packslip.toml }
 # architecture runner so `actions/musl-tools` supplies a native `musl-gcc` for
 # `libmimalloc-sys`.
 assets:
+  generated:
+    - path: share/skills/forkctl/SKILL.md
+      run: ["{binary}", "skill", "--stub"]
   darwin-arm64: {}
   linux-x64: {}
   linux-arm64:

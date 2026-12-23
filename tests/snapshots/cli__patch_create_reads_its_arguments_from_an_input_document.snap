@@ -3,7 +3,7 @@ source: tests/cli.rs
 ---
 {
   "status": "success",
-  "protocol_version": 2,
+  "protocol_version": 3,
   "command": "patch.create",
   "mode": "plan",
   "result": {

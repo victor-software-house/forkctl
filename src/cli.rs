@@ -1,3 +1,5 @@
+pub(crate) mod skill;
+
 use std::path::PathBuf;
 use std::result;
 
@@ -64,8 +66,6 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: OperationCommand,
     },
-    /// Print the generated operator and repository contract.
-    Instructions,
     /// Generate shell completion registration.
     Completion {
         /// Shell whose registration script should be emitted.
@@ -519,7 +519,6 @@ impl Cli {
                 }
             }
             Command::Operation { command } => operation_action(command),
-            Command::Instructions => request(ApiRequest::Instructions(EmptyArgs::default())),
             Command::Completion { shell } => CliAction::Completion(shell),
             Command::Api { command } => match command {
                 ApiCommand::Schema { document } => CliAction::ApiSchema(document),

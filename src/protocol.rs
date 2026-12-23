@@ -9,7 +9,7 @@ use crate::manifest::{
 };
 use crate::state::{ActivePatchState, OperationState};
 
-pub(crate) const PROTOCOL_VERSION: u32 = 2;
+pub(crate) const PROTOCOL_VERSION: u32 = 3;
 
 #[derive(Debug, Clone, Copy, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -72,8 +72,6 @@ pub(crate) enum ApiRequest {
     OperationContinue(EmptyArgs),
     #[serde(rename = "operation.abort")]
     OperationAbort(OperationAbortArgs),
-    #[serde(rename = "instructions")]
-    Instructions(EmptyArgs),
 }
 
 impl ApiRequest {
@@ -99,7 +97,6 @@ impl ApiRequest {
             Self::OperationStatus(_) => "operation.status",
             Self::OperationContinue(_) => "operation.continue",
             Self::OperationAbort(_) => "operation.abort",
-            Self::Instructions(_) => "instructions",
         }
     }
 
@@ -111,7 +108,6 @@ impl ApiRequest {
                 | Self::PatchList(_)
                 | Self::PatchShow(_)
                 | Self::OperationStatus(_)
-                | Self::Instructions(_)
         )
     }
 }
@@ -387,7 +383,6 @@ pub(crate) enum CommandResult {
     OperationStatus(Box<OperationStatusResult>),
     OperationContinue(Box<OperationContinueResult>),
     OperationAbort(OperationAbortResult),
-    Instructions(InstructionsResult),
     Plan(MutationPlan),
 }
 
@@ -738,11 +733,6 @@ pub(crate) struct OperationAbortResult {
     pub operation_id: String,
     pub restored_tip: String,
     pub check: CheckResult,
-}
-
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
-pub(crate) struct InstructionsResult {
-    pub markdown: String,
 }
 
 impl Outcome {

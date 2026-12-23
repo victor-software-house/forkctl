@@ -108,40 +108,23 @@ fn version_reports_package_version() {
     );
 }
 
-#[test]
-fn instructions_work_outside_a_repository() {
-    let directory = tempfile::tempdir().unwrap();
-    let output = forkctl()
-        .arg("instructions")
-        .current_dir(directory.path())
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    assert_eq!(output.stderr, b"");
-    let expected =
-        fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/instructions.md")).unwrap();
-    assert_eq!(output.stdout, expected);
-}
-
 /// Every long option reads `FORKCTL_<LONG>`, and the command line wins over
 /// the variable.
 #[test]
 fn variables_set_flags_under_the_command_line() {
-    let directory = tempfile::tempdir().unwrap();
-    let json = forkctl()
-        .arg("instructions")
+    let fixture = Fixture::new();
+    let json = support::forkctl_command(&fixture.repo)
+        .arg("status")
         .env("FORKCTL_FORMAT", "json")
-        .current_dir(directory.path())
         .output()
         .unwrap();
     assert!(json.status.success());
     let response: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
-    assert_eq!(response["command"], "instructions");
+    assert_eq!(response["command"], "status");
 
-    let pretty = forkctl()
-        .args(["--format", "pretty", "--color", "never", "instructions"])
+    let pretty = support::forkctl_command(&fixture.repo)
+        .args(["--format", "pretty", "--color", "never", "status"])
         .env("FORKCTL_FORMAT", "json")
-        .current_dir(directory.path())
         .output()
         .unwrap();
     assert!(pretty.status.success());
@@ -171,19 +154,17 @@ fn manifest_variable_selects_the_manifest() {
 
 #[test]
 fn quiet_suppresses_successful_human_output_only() {
-    let directory = tempfile::tempdir().unwrap();
-    let output = forkctl()
-        .args(["--quiet", "instructions"])
-        .current_dir(directory.path())
+    let fixture = Fixture::new();
+    let output = support::forkctl_command(&fixture.repo)
+        .args(["--quiet", "status"])
         .output()
         .unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"");
     assert_eq!(output.stderr, b"");
 
-    let json = forkctl()
-        .args(["--format", "json", "instructions"])
-        .current_dir(directory.path())
+    let json = support::forkctl_command(&fixture.repo)
+        .args(["--format", "json", "status"])
         .output()
         .unwrap();
     assert!(json.status.success());
@@ -191,7 +172,7 @@ fn quiet_suppresses_successful_human_output_only() {
     assert!(!json.stdout.contains(&b'\x1b'));
     let response: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(response["status"], "success");
-    assert_eq!(response["command"], "instructions");
+    assert_eq!(response["command"], "status");
 }
 
 #[test]
@@ -627,7 +608,7 @@ fn mutation_preconditions_are_typed_client_errors() {
 fn repository_discovery_failure_is_typed() {
     let directory = tempfile::tempdir().unwrap();
     let invocation = serde_json::json!({
-        "protocol_version": 2,
+        "protocol_version": 3,
         "mode": "execute",
         "request": {"command":"status","arguments":{}}
     });
@@ -705,7 +686,7 @@ fn cli_and_api_execute_the_same_status_handler() {
 fn domain_failure_is_one_json_error_with_empty_stderr() {
     let directory = tempfile::tempdir().unwrap();
     let invocation = serde_json::json!({
-        "protocol_version": 2,
+        "protocol_version": 3,
         "mode": "execute",
         "request": {"command":"check","arguments":{"scope":"repository"}}
     });

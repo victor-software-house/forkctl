@@ -293,8 +293,7 @@ cmd operation display_order=15 subcommand_required=#true arg_required_else_help=
         flag "-n --dry-run --preview" help="Validate and print the plan. Write nothing" help_heading=Execution
     }
 }
-cmd instructions display_order=16 args_override_self=#false help="Print the generated operator and repository contract" unknown_flags=error
-cmd completion display_order=17 args_override_self=#false help="Generate shell completion registration" unknown_flags=error {
+cmd completion display_order=16 args_override_self=#false help="Generate shell completion registration" unknown_flags=error {
     arg <SHELL> help="Shell whose registration script should be emitted" {
         choices {
             choice bash
@@ -310,7 +309,7 @@ cmd completion display_order=17 args_override_self=#false help="Generate shell c
         }
     }
 }
-cmd api display_order=18 subcommand_required=#true arg_required_else_help=#true args_override_self=#false help="Use the versioned local JSON API" unknown_flags=error {
+cmd api display_order=17 subcommand_required=#true arg_required_else_help=#true args_override_self=#false help="Use the versioned local JSON API" unknown_flags=error {
     cmd schema display_order=0 args_override_self=#false help="Emit JSON Schema 2020-12" unknown_flags=error {
         flag "-d --document" help="Schema document to emit" default=bundle {
             arg <DOCUMENT> {
@@ -320,7 +319,7 @@ cmd api display_order=18 subcommand_required=#true arg_required_else_help=#true 
     }
     cmd call display_order=1 args_override_self=#false help="Read one invocation from stdin and emit one response" unknown_flags=error
 }
-cmd __candidates hide=#true display_order=19 args_override_self=#false unknown_flags=error {
+cmd __candidates hide=#true display_order=18 args_override_self=#false unknown_flags=error {
     arg <TYPE> {
         choices patch ref remote
     }

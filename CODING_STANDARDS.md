@@ -79,7 +79,7 @@ Manifest format is orthogonal to the schema. YAML is the default human represent
 - JSON stdout is exactly one envelope; pretty errors use stderr.
 - Help, Usage spec, completions, and schemas are generated from Clap/Schemars types.
 - Stable error codes/details are chosen at domain boundaries, never by parsing arbitrary error strings when a typed classification is available.
-- The portable `skills/forkctl/SKILL.md` teaches workflow and safety invariants while deferring exact syntax to installed help/instructions. Validate it as an Agent Skill and through Skills CLI discovery whenever its content changes.
+- The native `forkctl skill` contract (`src/skill.rs` and `src/skill/topics.rs`) teaches workflow and safety invariants while deferring exact syntax to installed help and `forkctl describe`. Release archives pack `share/skills/forkctl/SKILL.md` via `.config/ver.yaml` and `.config/packslip.toml`, and unit tests validate the contract with `verify_skill()`.
 
 ## 5. Verification
 
