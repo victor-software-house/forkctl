@@ -406,46 +406,37 @@ fn extract_url_host(raw: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    fn target(host: &str) -> RemoteRepo {
-        RemoteRepo {
-            host: host.to_owned(),
-            owner: "org".to_owned(),
-            name: "repo".to_owned(),
-        }
-    }
-
     #[test]
-    fn github_server_url_does_not_override_mismatched_target_host() {
-        let ghe = target("ghe.example.test");
-        let (url, hosts) =
+    fn github_server_url_honors_only_loopback_or_matching_https_host() {
+        let ghe = RemoteRepo {
+            host: "ghe.example.test".into(),
+            owner: "o".into(),
+            name: "r".into(),
+        };
+        let (u, h) =
             resolve_push_target(&ghe, Some("ghe.example.test"), Some("https://github.com"));
-        assert_eq!(url, "https://ghe.example.test/org/repo.git");
-        assert!(hosts.validate_url(&url).is_ok());
+        assert_eq!(u, "https://ghe.example.test/o/r.git");
+        assert!(h.validate_url(&u).is_ok());
 
-        let gh = target("github.com");
-        let (url, hosts) = resolve_push_target(&gh, None, Some("https://evil.example.test"));
-        assert_eq!(url, "https://github.com/org/repo.git");
-        assert!(
-            hosts
-                .validate_url("https://evil.example.test/org/repo.git")
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn github_server_url_allows_loopback_and_matching_https_host() {
-        let gh = target("github.com");
-        let (url, hosts) = resolve_push_target(&gh, None, Some("http://127.0.0.1:43210/"));
-        assert_eq!(url, "http://127.0.0.1:43210/org/repo.git");
-        assert!(hosts.validate_url(&url).is_ok());
-
-        let ghe = target("ghe.example.test");
-        let (url, hosts) = resolve_push_target(
+        let (u, h) = resolve_push_target(
             &ghe,
             Some("ghe.example.test"),
             Some("https://ghe.example.test:8443/"),
         );
-        assert_eq!(url, "https://ghe.example.test:8443/org/repo.git");
-        assert!(hosts.validate_url(&url).is_ok());
+        assert_eq!(u, "https://ghe.example.test:8443/o/r.git");
+        assert!(h.validate_url(&u).is_ok());
+
+        let gh = RemoteRepo {
+            host: "github.com".into(),
+            owner: "o".into(),
+            name: "r".into(),
+        };
+        let (u, h) = resolve_push_target(&gh, None, Some("https://evil.example.test"));
+        assert_eq!(u, "https://github.com/o/r.git");
+        assert!(h.validate_url("https://evil.example.test/o/r.git").is_err());
+
+        let (u, h) = resolve_push_target(&gh, None, Some("http://127.0.0.1:43210/"));
+        assert_eq!(u, "http://127.0.0.1:43210/o/r.git");
+        assert!(h.validate_url(&u).is_ok());
     }
 }

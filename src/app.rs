@@ -1,6 +1,7 @@
 mod check;
 mod contract;
 mod declared;
+mod github;
 mod init;
 mod operation;
 mod patch;
@@ -1188,11 +1189,7 @@ fn clear_restored_workspace_bootstrap(repo: &Path) -> Result<()> {
         return Ok(());
     }
     let contents = fs::read_to_string(&list).internal(format!("read {}", list.display()))?;
-    for name in contents
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-    {
+    for name in nonempty_lines(&contents) {
         let dest = repo.join(name);
         if dest.is_file() {
             fs::remove_file(&dest)

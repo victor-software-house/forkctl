@@ -1,9 +1,9 @@
 use ctl_core::git::gix::ObjectId;
 use ctl_core::git::{Lease, RemoteRepo};
 
+use super::github::{self, GitHubOptions, ProposalPrSpec, SmartHttpPush};
 use super::{App, recovery_id};
 use crate::error::{AppError, AppResult as Result, DomainError, InternalResultExt as _};
-use crate::github::{self, GitHubOptions, ProposalPrSpec, SmartHttpPush};
 use crate::manifest::{PublishMode, RecoveryEvidence};
 use crate::manifest_edit::ManifestEdit;
 use crate::process::{capture, run, run_operator, succeeds};

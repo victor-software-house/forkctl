@@ -4,9 +4,9 @@ use std::path::Path;
 
 use ctl_core::git::Lease;
 
+use super::github::{self, GitHubOptions, SmartHttpPush};
 use super::{App, fetch_upstream, resolve_target, upstream_tracking_ref};
 use crate::error::{AppError, AppResult as Result, DomainError, InternalResultExt as _};
-use crate::github::{self, GitHubOptions, SmartHttpPush};
 use crate::manifest;
 use crate::manifest::{
     Base, Contracts, Documents, Downstream, Manifest, Patch, PatchLayer, SCHEMA, Upstream,
