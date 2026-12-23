@@ -1,5 +1,13 @@
 # Changelog
 
+## forkctl [0.1.8](https://github.com/victor-software-house/forkctl/compare/v0.1.7...v0.1.8) - 2026-12-23
+
+### Breaking
+
+- Replace `forkctl instructions` and Askama skill templates with `ctl-core` 0.9.0-rc.9 native `forkctl skill` and `forkctl describe`, and pack `share/skills/forkctl/SKILL.md` into release tarballs via packslip.
+  `forkctl skill` serves a short stub, a compact guide, and structured topic pages for patches, lifecycle, operations, and protocol.
+  Help output adapts for coding agents, and bad flags suggest close matches ([#222](https://github.com/victor-software-house/forkctl/pull/222)).
+
 ## forkctl [0.1.7](https://github.com/victor-software-house/forkctl/compare/v0.1.6...v0.1.7) - 2026-12-22
 
 - Build on `ctl-core` 0.9.0-rc.7: error text on a piped stderr is no longer wrapped, the `Usage:` line of a parse error no longer lists optional flags as required, and a failed run under GitHub Actions also writes an `::error::` annotation unless the output is JSON ([#219](https://github.com/victor-software-house/forkctl/pull/219)).
