@@ -22,11 +22,11 @@ Depends on `ctl-git` and `ctl-forge` from [ctl-core][ctl-core-repo] (`CTC-096`).
 3. Have bootstrap [`init`][init-rs] set the GitHub repository's `default_branch` to `<downstream branch>` after creating it, with `--no-set-default-branch` (`FORKCTL_NO_SET_DEFAULT_BRANCH`) to opt out.
 4. Replace `git push` and every `gh` invocation in [`publish --propose`][publish-rs] and `publish --promote <pr-url>` with `ctl-git` exact-lease Smart HTTP push (`Lease::ExpectAbsent` or `Lease::ExpectOid`) and `ctl-forge` generated GitHub REST pull request calls.
 5. Resolve GitHub credentials through `ctl-forge`'s `TokenResolver` (`GITHUB_TOKEN`, else `GH_TOKEN`, else optional `--github-token-cmd` / `FORKCTL_GITHUB_TOKEN_CMD`) with zero secret-manager coupling and no keychain; fail closed with a pre-filled GitHub token creation URL when no token is available.
-6. Remove the `gh` runtime dependency from [AGENTS.md][agents], [README.md][readme], [SKILL.md.jinja][skill-tpl], and [instructions.md.jinja][inst-tpl].
+6. Remove the `gh` runtime dependency from [AGENTS.md][agents], [README.md][readme], [src/cli/skill.rs][skill-rs], and [src/cli/skill/topics.rs][skill-topics].
 
 ## Impact
 
-- Protocol version: remains version 2 (`src/protocol.rs`).
+- Protocol version: remains version 3 (`src/protocol.rs`).
   Adds typed `DomainError` codes `github_auth_missing` (`retryable: false`, includes pre-filled token setup URL) and `github_api_failed` (replaces `gh` `subprocess_failed`, keeps `retryable: true` for post-push pull request errors).
 - Local bare and non-GitHub remotes in bootstrap `init` retain the existing `git push --force-with-lease` path.
 - Affected specs: [bootstrap][spec-bootstrap], [publish-proposal][spec-proposal].
@@ -37,8 +37,8 @@ Depends on `ctl-git` and `ctl-forge` from [ctl-core][ctl-core-repo] (`CTC-096`).
 [readme]: ../../../README.md
 [init-rs]: ../../../src/app/init.rs
 [publish-rs]: ../../../src/app/publish.rs
-[skill-tpl]: ../../../templates/SKILL.md.jinja
-[inst-tpl]: ../../../templates/instructions.md.jinja
+[skill-rs]: ../../../src/cli/skill.rs
+[skill-topics]: ../../../src/cli/skill/topics.rs
 [spec-bootstrap]: ../../specs/bootstrap/spec.md
 [spec-proposal]: ../../specs/publish-proposal/spec.md
 [ctl-core-repo]: https://github.com/victor-software-house/ctl-core/tree/424fdfabce1d567ab9f730792d9b09aa05c712e3

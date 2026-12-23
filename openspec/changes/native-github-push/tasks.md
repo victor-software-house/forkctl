@@ -25,8 +25,8 @@ Compile, format, lint, and test commands run on the build host.
 
 ## 4. Operator surfaces and release prep
 
-- [ ] 4.1 Update [AGENTS.md][agents], [README.md][readme], [SKILL.md.jinja][skill-tpl], and [instructions.md.jinja][inst-tpl] to remove `gh` requirements and document `GITHUB_TOKEN`, `GH_TOKEN`, `FORKCTL_GITHUB_TOKEN_CMD`, and `--no-set-default-branch`, regenerate operator docs, and add a `.changeset/` fragment.
-  Verify: `UPDATE_OPERATOR_DOCS=1 cargo test operator_docs`, `mise run verify`, `mise run test:isolated`, `mise run q check`, and `openspec validate native-github-push --strict` pass.
+- [ ] 4.1 Update [AGENTS.md][agents], [README.md][readme], [src/cli/skill.rs][skill-rs], and [src/cli/skill/topics.rs][skill-topics] to remove `gh` requirements and document `GITHUB_TOKEN`, `GH_TOKEN`, `FORKCTL_GITHUB_TOKEN_CMD`, and `--no-set-default-branch`, update snapshots if changed, and add a `.changeset/` fragment.
+  Verify: `mise run verify`, `mise run test:isolated`, `mise run q check`, and `openspec validate native-github-push --strict` pass.
 
 [tasks]: ../../../tasks.yaml
 [cargo-toml]: ../../../Cargo.toml
@@ -34,5 +34,5 @@ Compile, format, lint, and test commands run on the build host.
 [readme]: ../../../README.md
 [init-rs]: ../../../src/app/init.rs
 [publish-rs]: ../../../src/app/publish.rs
-[skill-tpl]: ../../../templates/SKILL.md.jinja
-[inst-tpl]: ../../../templates/instructions.md.jinja
+[skill-rs]: ../../../src/cli/skill.rs
+[skill-topics]: ../../../src/cli/skill/topics.rs
