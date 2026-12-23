@@ -1,5 +1,5 @@
 //! Keeps the tool pins in tracked files equal to mise.toml,
-//! rust-toolchain.toml, and mise.dev.toml.
+//! rust-toolchain.toml, mise.dev.toml, and mise.test.toml.
 // Production code reports failures as errors; tests may still panic.
 #![cfg_attr(
     not(test),
@@ -93,7 +93,6 @@ fn run() -> Result<(), String> {
         &[
             ("ast-grep", tool_versions.ast_grep.as_str()),
             ("github:nextest-rs/nextest", tool_versions.nextest.as_str()),
-            ("cargo:stgit", tool_versions.stgit.as_str()),
             ("gh", tool_versions.gh.as_str()),
             ("usage", tool_versions.usage.as_str()),
             ("lefthook", tool_versions.lefthook.as_str()),
@@ -102,6 +101,10 @@ fn run() -> Result<(), String> {
     check_lock(
         &root.join("mise.dev.lock"),
         &[("lefthook", tool_versions.lefthook.as_str())],
+    )?;
+    check_lock(
+        &root.join("mise.test.lock"),
+        &[("cargo:stgit", tool_versions.stgit.as_str())],
     )?;
     Ok(())
 }
@@ -112,6 +115,7 @@ fn read_tool_versions(root: &Path) -> Result<ToolVersions, String> {
     // check:toolchain keeps mise.toml and rust-toolchain.toml equal.
     let toolchain = read(&root.join("rust-toolchain.toml"))?;
     let dev = read(&root.join("mise.dev.toml"))?;
+    let test = read(&root.join("mise.test.toml"))?;
     // mise.toml pins lefthook for the hook test and mise.dev.toml for the
     // hooks; they must agree.
     let dev_lefthook = read_value(&dev, LEFTHOOK_TOOL_MARKER)?;
@@ -125,7 +129,7 @@ fn read_tool_versions(root: &Path) -> Result<ToolVersions, String> {
         minimum_mise: read_value(&contents, MIN_MISE_MARKER)?,
         rust: read_value(&toolchain, CHANNEL_MARKER)?,
         nightly: read_value(&contents, NIGHTLY_ENTRY_MARKER)?,
-        stgit: read_value(&contents, STGIT_TOOL_MARKER)?,
+        stgit: read_value(&test, STGIT_TOOL_MARKER)?,
         nextest: read_value(&contents, NEXTEST_TOOL_MARKER)?,
         lefthook,
         usage: read_value(&contents, USAGE_TOOL_MARKER)?,

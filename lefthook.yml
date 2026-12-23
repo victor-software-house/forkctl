@@ -108,5 +108,5 @@ pre-push:
   scripts:
     refs.sh:
       runner: sh
-      env: { MISE_ENV: "dev,checks,hooks", LOCK_MISE_ENV: "dev,checks,semver" }
+      env: { MISE_ENV: "dev,checks,hooks", LOCK_MISE_ENV: "dev,checks,semver,test" }
       use_stdin: true

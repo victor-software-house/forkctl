@@ -50,6 +50,7 @@ jobs:
       coverage-min-regions: "75"
       coverage-min-diff: "85"
       timeout-minutes: 8
+      test-profiles: "test"
       verify-tasks: >-
         ["verify:lint", "verify:test", "verify:doc", "verify:features", "test:isolated", "build"]
       build-runner: '["ubuntu-26.04"]'

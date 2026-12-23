@@ -23,11 +23,6 @@ checksum = "sha256:ec2e3680f4f84c68b48420bcca01d21389787c7318b52083dde6f46ac12ad
 url = "https://github.com/ast-grep/ast-grep/releases/download/0.45.0/app-aarch64-apple-darwin.zip"
 url_api = "https://api.github.com/repos/ast-grep/ast-grep/releases/assets/487376083"
 
-[[tools."cargo:stgit"]]
-version = "2.6.1"
-backend = "cargo:stgit"
-specifiers = ["2.6.1"]
-
 [[tools.gh]]
 version = "2.95.0"
 backend = "aqua:cli/cli"

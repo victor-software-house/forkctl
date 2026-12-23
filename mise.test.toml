@@ -1,0 +1,7 @@
+# Loaded when MISE_ENV contains `test`: locally through .miserc.toml, and in CI
+# by Build and test and coverage through the shared workflow's test-profiles
+# input. Docs-only CI runs with MISE_DISABLE_TOOLS=rust and skips this profile,
+# so cargo:stgit never tries to compile without a Rust toolchain.
+
+[tools]
+"cargo:stgit" = { version = "2.6.1", depends = ["rust"] }
