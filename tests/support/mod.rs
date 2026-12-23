@@ -267,11 +267,20 @@ pub(crate) fn git_ok<const N: usize>(dir: &Path, args: [&str; N]) {
 }
 
 /// Every long option reads `FORKCTL_<LONG>`, so a caller's variable would
-/// change what a test runs. A test sets the ones it needs back on top.
+/// change what a test runs. GitHub auth and endpoint variables are cleared too
+/// so ambient developer or CI tokens never leak into tests.
 pub(crate) fn clear_forkctl_env(command: &mut Command) {
     for (key, _) in env::vars_os() {
         if key.to_string_lossy().starts_with("FORKCTL_") {
             command.env_remove(key);
         }
+    }
+    for key in [
+        "GITHUB_TOKEN",
+        "GH_TOKEN",
+        "GITHUB_API_URL",
+        "GITHUB_SERVER_URL",
+    ] {
+        command.env_remove(key);
     }
 }

@@ -1,5 +1,11 @@
 //! Real `git` and `stg` lifecycles in private sandboxes.
 
+#[expect(
+    dead_code,
+    reason = "MockGitHub also defines helpers used by github_bootstrap tests"
+)]
+#[path = "support/github_mock.rs"]
+mod github_mock;
 mod support;
 
 use std::os::unix::fs::symlink;
@@ -3175,22 +3181,20 @@ fn publish_append_completes_ready_rebase_operation() {
 }
 
 const GITHUB_URL: &str = "https://github.com/example/downstream.git";
-const GITHUB_REPO: &str = "github.com/example/downstream";
 const PROPOSAL_REF: &str = "refs/heads/forkctl/proposal/main";
 const PROPOSAL_URL: &str = "https://github.com/example/downstream/pull/1";
 
-/// A recording `gh` on `PATH`. `pr list` prints the open pull request, `pr
-/// create` opens one, `pr view` prints the remote proposal's head commit and
-/// branch, and a `fail-<verb>` file makes that verb exit non-zero with a
-/// GitHub-style error.
-const GH_STUB: &str = include_str!("fixtures/stubs/gh.sh");
-
-struct GhStub {
-    dir: PathBuf,
+/// Loopback GitHub REST + Smart HTTP test harness backed by the fixture's bare
+/// `downstream.git` repository (zero `gh` binary invocations).
+struct GitHubHarness {
+    server: github_mock::MockGitHub,
+    token: Option<String>,
 }
 
-impl GhStub {
-    /// Points `origin` at a GitHub URL that git rewrites to the fixture remote.
+impl GitHubHarness {
+    /// Points `origin` at `GITHUB_URL` (with `insteadOf` only for `git`
+    /// commands like `publish --promote` and `ls-remote`; `forkctl`'s native
+    /// GitHub paths talk to `GITHUB_API_URL` / `GITHUB_SERVER_URL`).
     fn install(fixture: &Fixture) -> Self {
         let root = fixture.repo.parent().unwrap();
         let bare = root.join("downstream.git");
@@ -3203,48 +3207,59 @@ impl GhStub {
             ],
         );
         git_ok_dynamic(&fixture.repo, &["remote", "set-url", "origin", GITHUB_URL]);
-        let dir = root.join("gh-stub");
-        fs::create_dir_all(&dir).unwrap();
-        let gh = dir.join("gh");
-        fs::write(
-            &gh,
-            GH_STUB
-                .replace("@DIR@", &dir.display().to_string())
-                .replace("@URL@", PROPOSAL_URL),
-        )
-        .unwrap();
-        make_executable(&gh);
-        Self { dir }
+        let server = github_mock::MockGitHub::start(bare);
+        Self {
+            server,
+            token: Some("ghp_forkctl_test_token".to_owned()),
+        }
     }
 
-    fn fail(&self, verb: &str) {
-        fs::write(self.dir.join(format!("fail-{verb}")), "").unwrap();
+    fn fail(&self, op: &str) {
+        self.server.fail_op(op);
     }
 
-    /// Each invocation, its arguments joined by newlines.
-    fn calls(&self) -> Vec<String> {
-        fs::read_to_string(self.dir.join("calls"))
-            .unwrap_or_default()
-            .split("--end--\n")
-            .filter(|call| !call.is_empty())
-            .map(str::to_string)
-            .collect()
+    fn calls(&self) -> Vec<github_mock::RecordedCall> {
+        self.server.calls()
     }
 
     fn forkctl(&self, fixture: &Fixture, args: &[&str]) -> Output {
-        self.forkctl_with_path(fixture, args, &self.dir)
+        let mut cmd = support::forkctl_command(&fixture.repo);
+        cmd.args(["--manifest", "patches/fork.yaml"])
+            .args(args)
+            .env("GITHUB_API_URL", self.server.base_url())
+            .env("GITHUB_SERVER_URL", self.server.base_url());
+        if let Some(ref token) = self.token {
+            cmd.env("GITHUB_TOKEN", token);
+        }
+        cmd.output().unwrap()
     }
 
     fn forkctl_with_path(&self, fixture: &Fixture, args: &[&str], first: &Path) -> Output {
         let mut path = env::split_paths(&env::var_os("PATH").unwrap()).collect::<Vec<_>>();
-        path.insert(0, self.dir.clone());
         path.insert(0, first.to_path_buf());
-        support::forkctl_command(&fixture.repo)
-            .args(["--manifest", "patches/fork.yaml"])
+        let mut cmd = support::forkctl_command(&fixture.repo);
+        cmd.args(["--manifest", "patches/fork.yaml"])
             .args(args)
             .env("PATH", env::join_paths(path).unwrap())
-            .output()
-            .unwrap()
+            .env("GITHUB_API_URL", self.server.base_url())
+            .env("GITHUB_SERVER_URL", self.server.base_url());
+        if let Some(ref token) = self.token {
+            cmd.env("GITHUB_TOKEN", token);
+        }
+        cmd.output().unwrap()
+    }
+
+    fn forkctl_with_only_path(&self, fixture: &Fixture, args: &[&str], only_dir: &Path) -> Output {
+        let mut cmd = support::forkctl_command(&fixture.repo);
+        cmd.args(["--manifest", "patches/fork.yaml"])
+            .args(args)
+            .env("PATH", only_dir)
+            .env("GITHUB_API_URL", self.server.base_url())
+            .env("GITHUB_SERVER_URL", self.server.base_url());
+        if let Some(ref token) = self.token {
+            cmd.env("GITHUB_TOKEN", token);
+        }
+        cmd.output().unwrap()
     }
 }
 
@@ -3274,23 +3289,23 @@ fn change_source_patch(fixture: &Fixture, contents: &str) {
     fixture.forkctl_ok(&["patch", "finish"]);
 }
 
-/// A published stack with one pending change to `source-change` and a stubbed
-/// GitHub origin.
-fn proposal_fixture() -> (Fixture, GhStub) {
+/// A published stack with one pending change to `source-change` and a loopback
+/// GitHub REST + Smart HTTP origin.
+fn proposal_fixture() -> (Fixture, GitHubHarness) {
     let fixture = Fixture::new();
     create_source_patch(&fixture, "source-change", "source.txt", "first\n");
     fixture.forkctl_ok(&["publish"]);
     change_source_patch(&fixture, "proposed\n");
-    let stub = GhStub::install(&fixture);
-    (fixture, stub)
+    let harness = GitHubHarness::install(&fixture);
+    (fixture, harness)
 }
 
 #[test]
 fn publish_propose_updates_the_open_proposal_then_promotes() {
-    let (fixture, stub) = proposal_fixture();
+    let (fixture, harness) = proposal_fixture();
     let first = git_capture(&fixture.repo, ["rev-parse", "origin/main"]);
 
-    let proposed = stub.forkctl(&fixture, &["--format", "json", "publish", "--propose"]);
+    let proposed = harness.forkctl(&fixture, &["--format", "json", "publish", "--propose"]);
     assert!(
         proposed.status.success(),
         "{}",
@@ -3314,10 +3329,10 @@ fn publish_propose_updates_the_open_proposal_then_promotes() {
     assert_eq!(review_tree, head_tree);
     assert_eq!(remote_proposal_tip(&fixture).as_deref(), Some(review));
 
-    assert_first_proposal_calls(&stub.calls());
+    assert_first_proposal_calls(&harness.calls());
 
     change_source_patch(&fixture, "proposed again\n");
-    let updated = stub.forkctl(&fixture, &["--format", "json", "publish", "--propose"]);
+    let updated = harness.forkctl(&fixture, &["--format", "json", "publish", "--propose"]);
     assert!(
         updated.status.success(),
         "second proposal failed: {}",
@@ -3336,13 +3351,11 @@ fn publish_propose_updates_the_open_proposal_then_promotes() {
         git_capture_dynamic(&fixture.repo, &["rev-parse", &format!("{update}^{{tree}}")]),
         git_capture_dynamic(&fixture.repo, &["rev-parse", "HEAD^{tree}"])
     );
-    let calls = stub.calls();
-    assert_eq!(calls.len(), 4, "{calls:?}");
-    // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
-    assert!(calls[2].starts_with("pr\nlist\n"), "{calls:?}");
+    let calls = harness.calls();
     assert!(
-        // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
-        calls[3].starts_with(&format!("pr\nedit\n{PROPOSAL_URL}\n")),
+        calls
+            .iter()
+            .any(|c| c.method == "PATCH" && c.path == "/repos/example/downstream/pulls/1"),
         "{calls:?}"
     );
 
@@ -3357,8 +3370,8 @@ fn publish_propose_updates_the_open_proposal_then_promotes() {
 
 #[test]
 fn publish_promote_takes_the_proposal_pull_request_url() {
-    let (fixture, stub) = proposal_fixture();
-    let proposed = stub.forkctl(&fixture, &["--format", "json", "publish", "--propose"]);
+    let (fixture, harness) = proposal_fixture();
+    let proposed = harness.forkctl(&fixture, &["--format", "json", "publish", "--propose"]);
     assert!(proposed.status.success());
     let review = json_output(&proposed)["result"]["head"]
         .as_str()
@@ -3367,7 +3380,7 @@ fn publish_promote_takes_the_proposal_pull_request_url() {
     // Only the pull request leads to the proposal: the clone has no ref for it.
     git_ok(&fixture.repo, ["update-ref", "-d", PROPOSAL_REF]);
 
-    let elsewhere = stub.forkctl(
+    let elsewhere = harness.forkctl(
         &fixture,
         &[
             "--format",
@@ -3382,7 +3395,7 @@ fn publish_promote_takes_the_proposal_pull_request_url() {
     assert_eq!(json_output(&elsewhere)["error"]["code"], "invalid_request");
 
     // GitHub links an owner and repository in any case.
-    let promoted = stub.forkctl(
+    let promoted = harness.forkctl(
         &fixture,
         &[
             "--format",
@@ -3407,77 +3420,67 @@ fn publish_promote_takes_the_proposal_pull_request_url() {
         git_capture_dynamic(&fixture.repo, &["rev-parse", &format!("{review}^{{tree}}")]),
         git_capture_dynamic(&fixture.repo, &["rev-parse", "HEAD^{tree}"])
     );
-    let calls = stub.calls();
+    let calls = harness.calls();
     assert!(
         calls
-            .last()
-            .unwrap()
-            // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
-            .starts_with(&format!("pr\nview\n1\n--repo\n{GITHUB_REPO}\n")),
+            .iter()
+            .any(|c| c.method == "GET" && c.path == "/repos/example/downstream/pulls/1"),
         "{calls:?}"
     );
 }
 
-fn assert_first_proposal_calls(calls: &[String]) {
-    assert_eq!(calls.len(), 2, "{calls:?}");
-    // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
-    assert!(calls[0].starts_with("pr\nlist\n"), "{calls:?}");
+fn assert_first_proposal_calls(calls: &[github_mock::RecordedCall]) {
     assert!(
-        calls[0].contains("map(select(.isCrossRepository | not))"),
+        calls
+            .iter()
+            .any(|c| c.method == "GET" && c.path.starts_with("/repos/example/downstream/pulls?")),
         "{calls:?}"
     );
-    let create = &calls[1];
-    // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
-    assert!(create.starts_with("pr\ncreate\n"), "{create}");
-    // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
-    assert!(create.contains("\n--draft\n"), "{create}");
-    // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
-    assert!(create.contains("\nforkctl: propose main at "), "{create}");
-    assert!(create.contains("`source-change` (source)"), "{create}");
     assert!(
-        create.contains("mise run fork publish --promote"),
-        "{create}"
+        calls
+            .iter()
+            .any(|c| c.method == "POST" && c.path == "/example/downstream.git/git-receive-pack"),
+        "{calls:?}"
     );
-    for call in calls {
-        // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
-        assert!(call.contains(&format!("--repo\n{GITHUB_REPO}\n")), "{call}");
-    }
+    let create = calls
+        .iter()
+        .find(|c| c.method == "POST" && c.path == "/repos/example/downstream/pulls")
+        .expect("POST /pulls recorded");
+    assert_eq!(create.body["draft"], serde_json::json!(true));
+    assert!(
+        create.body["title"]
+            .as_str()
+            .unwrap_or("")
+            .starts_with("forkctl: propose main at "),
+        "{create:?}"
+    );
+    let body_text = create.body["body"].as_str().unwrap_or("");
+    assert!(
+        body_text.contains("`source-change` (source)"),
+        "{body_text}"
+    );
+    assert!(
+        body_text.contains("mise run fork publish --promote"),
+        "{body_text}"
+    );
 }
 
 #[test]
 fn publish_propose_lease_keeps_a_concurrent_proposal_update() {
-    let (fixture, stub) = proposal_fixture();
-    let real_git = isolated_command(&fixture.repo, "sh")
-        .args(["-c", "command -v git"])
-        .output()
-        .unwrap();
-    assert!(real_git.status.success());
-    let real_git = String::from_utf8(real_git.stdout).unwrap();
-    let root = fixture.repo.parent().unwrap();
-    let bare = root.join("downstream.git");
-    let wrapper_dir = root.join("racing-push-bin");
-    fs::create_dir_all(&wrapper_dir).unwrap();
-    let wrapper = wrapper_dir.join("git");
-    // Another writer moves the proposal branch after forkctl read it and before
-    // its push.
-    fs::write(
-        &wrapper,
-        format!(
-            // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
-            "#!/bin/sh\nreal=\"{}\"\nif [ \"$1\" = push ]; then\n  case \"$*\" in\n    *forkctl/proposal*) \"$real\" --git-dir=\"{}\" update-ref {PROPOSAL_REF} refs/heads/main ;;\n  esac\nfi\nexec \"$real\" \"$@\"\n",
-            real_git.trim(),
-            bare.display()
-        ),
-    )
-    .unwrap();
-    make_executable(&wrapper);
+    let (fixture, harness) = proposal_fixture();
+    // Another writer creates the proposal branch after forkctl inspected refs
+    // and right before Smart HTTP receive-pack runs.
+    harness
+        .server
+        .race_ref_before_push(PROPOSAL_REF, "refs/heads/main");
 
-    let raced = stub.forkctl_with_path(
-        &fixture,
-        &["--format", "json", "publish", "--propose"],
-        &wrapper_dir,
-    );
+    let raced = harness.forkctl(&fixture, &["--format", "json", "publish", "--propose"]);
     assert!(!raced.status.success());
+    let raced_json = json_output(&raced);
+    assert_eq!(
+        raced_json["error"]["code"], "remote_advanced",
+        "{raced_json}"
+    );
     let other_writer = git_capture(&fixture.repo, ["rev-parse", "origin/main"]);
     assert_eq!(remote_proposal_tip(&fixture), Some(other_writer));
     // The rejected proposal never reached the local proposal ref that
@@ -3489,27 +3492,27 @@ fn publish_propose_lease_keeps_a_concurrent_proposal_update() {
 }
 
 #[test]
-fn publish_propose_fails_before_the_push_when_gh_cannot_read_the_repository() {
-    let (fixture, stub) = proposal_fixture();
-    stub.fail("pr-list");
+fn publish_propose_fails_before_the_push_when_github_cannot_read_the_repository() {
+    let (fixture, harness) = proposal_fixture();
+    harness.fail("pulls_list");
 
-    let output = stub.forkctl(&fixture, &["--format", "json", "publish", "--propose"]);
+    let output = harness.forkctl(&fixture, &["--format", "json", "publish", "--propose"]);
     assert!(!output.status.success());
     let output = json_output(&output);
-    assert_eq!(output["error"]["code"], "subprocess_failed");
+    assert_eq!(output["error"]["code"], "github_api_failed", "{output}");
     assert!(
         output["error"]["message"]
             .as_str()
             .unwrap()
-            .contains("HTTP 404: Not Found"),
+            .contains("HTTP 404"),
         "{output}"
     );
     assert_eq!(remote_proposal_tip(&fixture), None);
 }
 
 #[test]
-fn publish_propose_fails_before_the_push_when_gh_is_missing() {
-    let (fixture, _stub) = proposal_fixture();
+fn publish_propose_succeeds_without_gh_on_path() {
+    let (fixture, harness) = proposal_fixture();
     let tools = fixture.repo.parent().unwrap().join("no-gh-bin");
     fs::create_dir_all(&tools).unwrap();
     for program in ["git", "stg"] {
@@ -3525,47 +3528,36 @@ fn publish_propose_fails_before_the_push_when_gh_is_missing() {
         .unwrap();
     }
 
-    let output = support::forkctl_command(&fixture.repo)
-        .args([
-            "--manifest",
-            "patches/fork.yaml",
-            "--format",
-            "json",
-            "publish",
-            "--propose",
-        ])
-        .env("PATH", &tools)
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    let output = json_output(&output);
-    assert_eq!(output["error"]["code"], "subprocess_failed", "{output}");
-    assert!(
-        output["error"]["message"]
-            .as_str()
-            .unwrap()
-            .starts_with("gh could not run"),
-        "{output}"
+    let output = harness.forkctl_with_only_path(
+        &fixture,
+        &["--format", "json", "publish", "--propose"],
+        &tools,
     );
-    assert_eq!(remote_proposal_tip(&fixture), None);
+    assert!(
+        output.status.success(),
+        "publish --propose must not require gh: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let parsed = json_output(&output);
+    assert_eq!(parsed["result"]["proposal_url"], PROPOSAL_URL);
 }
 
 #[test]
 fn publish_propose_reports_a_failed_create_after_the_push() {
-    let (fixture, stub) = proposal_fixture();
-    stub.fail("pr-create");
+    let (fixture, harness) = proposal_fixture();
+    harness.fail("pulls_create");
 
-    let output = stub.forkctl(&fixture, &["--format", "json", "publish", "--propose"]);
+    let output = harness.forkctl(&fixture, &["--format", "json", "publish", "--propose"]);
     assert!(!output.status.success());
     let output = json_output(&output);
-    assert_eq!(output["error"]["code"], "subprocess_failed");
+    assert_eq!(output["error"]["code"], "github_api_failed", "{output}");
     assert_eq!(output["error"]["retryable"], true);
     let message = output["error"]["message"].as_str().unwrap();
     assert!(
         message.contains("proposal branch forkctl/proposal/main was pushed"),
         "{message}"
     );
-    assert!(message.contains("HTTP 404: Not Found"), "{message}");
+    assert!(message.contains("HTTP 404"), "{message}");
     assert!(remote_proposal_tip(&fixture).is_some());
 }
 
@@ -3606,16 +3598,16 @@ fn publish_propose_refuses_a_remote_that_names_no_github_repository() {
 }
 
 #[test]
-fn publish_propose_dry_run_makes_no_gh_calls() {
-    let (fixture, stub) = proposal_fixture();
+fn publish_propose_dry_run_makes_no_github_calls() {
+    let (fixture, harness) = proposal_fixture();
 
-    let output = stub.forkctl(&fixture, &["publish", "--propose", "-n"]);
+    let output = harness.forkctl(&fixture, &["publish", "--propose", "-n"]);
     assert!(
         output.status.success(),
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(stub.calls().is_empty(), "{:?}", stub.calls());
+    assert!(harness.calls().is_empty(), "{:?}", harness.calls());
     assert_eq!(remote_proposal_tip(&fixture), None);
 }
 

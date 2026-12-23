@@ -1,11 +1,14 @@
 use std::fmt;
 
+mod schema;
+
 use clap::ValueEnum;
+pub(crate) use schema::{SchemaDocument, schema_document};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::manifest::{
-    BaseTarget, Check, Contracts, Manifest, Patch, PatchLayer, PublishMode, RequiredText, Trailer,
+    BaseTarget, Check, Contracts, Patch, PatchLayer, PublishMode, RequiredText, Trailer,
 };
 use crate::state::{ActivePatchState, OperationState};
 
@@ -145,6 +148,16 @@ pub(crate) struct InitArgs {
     pub required_text: Vec<RequiredText>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publish: Option<PublishMode>,
+    /// Optional command whose trimmed first line of stdout supplies a GitHub
+    /// token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_token_cmd: Option<String>,
+    /// Additional allowed GitHub Enterprise hostname.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_host: Option<String>,
+    /// Skip updating the GitHub repository's `default_branch` during bootstrap.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_set_default_branch: bool,
 }
 
 impl InitArgs {
@@ -336,6 +349,13 @@ pub(crate) struct PublishArgs {
     /// Proposal branch, tag, or URL. Defaults to the repo's proposal branch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposal: Option<String>,
+    /// Optional command whose trimmed first line of stdout supplies a GitHub
+    /// token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_token_cmd: Option<String>,
+    /// Additional allowed GitHub Enterprise hostname.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_host: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
@@ -455,6 +475,8 @@ pub(crate) enum ApiErrorCode {
     CheckFailed,
     RemoteAdvanced,
     PublicationRejected,
+    GithubAuthMissing,
+    GithubApiFailed,
     SubprocessFailed,
     InternalError,
 }
@@ -477,6 +499,8 @@ impl fmt::Display for ApiErrorCode {
             Self::CheckFailed => "check_failed",
             Self::RemoteAdvanced => "remote_advanced",
             Self::PublicationRejected => "publication_rejected",
+            Self::GithubAuthMissing => "github_auth_missing",
+            Self::GithubApiFailed => "github_api_failed",
             Self::SubprocessFailed => "subprocess_failed",
             Self::InternalError => "internal_error",
         })
@@ -765,37 +789,4 @@ impl ApiResponse {
             error,
         }
     }
-}
-
-pub(crate) fn schema_document(document: SchemaDocument) -> serde_json::Result<serde_json::Value> {
-    match document {
-        SchemaDocument::Bundle => Ok(serde_json::json!({
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "forkctl_protocol_version": PROTOCOL_VERSION,
-            "schemas": {
-                "manifest": schemars::schema_for!(Manifest),
-                "invocation": schemars::schema_for!(ApiInvocation),
-                "response": schemars::schema_for!(ApiResponse),
-                "active_state": schemars::schema_for!(ActivePatchState),
-                "operation": schemars::schema_for!(OperationState),
-            }
-        })),
-        SchemaDocument::Manifest => serde_json::to_value(schemars::schema_for!(Manifest)),
-        SchemaDocument::Invocation => serde_json::to_value(schemars::schema_for!(ApiInvocation)),
-        SchemaDocument::Response => serde_json::to_value(schemars::schema_for!(ApiResponse)),
-        SchemaDocument::ActiveState => {
-            serde_json::to_value(schemars::schema_for!(ActivePatchState))
-        }
-        SchemaDocument::Operation => serde_json::to_value(schemars::schema_for!(OperationState)),
-    }
-}
-
-#[derive(Debug, Clone, Copy, Eq, PartialEq, ValueEnum)]
-pub(crate) enum SchemaDocument {
-    Bundle,
-    Manifest,
-    Invocation,
-    Response,
-    ActiveState,
-    Operation,
 }

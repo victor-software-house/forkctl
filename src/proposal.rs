@@ -63,55 +63,6 @@ pub(crate) fn render(
     })
 }
 
-/// `HOST/OWNER/REPO` for `gh --repo`, parsed from a remote URL.
-///
-/// Accepts `https://`, `http://`, and `ssh://` URLs and scp-style `[USER@]HOST:OWNER/REPO`, each
-/// with an optional `.git` suffix. Anything else, such as a local path, names
-/// no repository.
-pub(crate) fn github_repo(url: &str) -> Option<String> {
-    let (host, path) = if let Some((scheme, rest)) = url.split_once("://") {
-        let (authority, path) = rest.split_once('/')?;
-        let host = authority
-            .rsplit_once('@')
-            .map_or(authority, |(_, host)| host);
-        if !matches!(scheme, "ssh" | "https" | "http") {
-            return None;
-        }
-        // `gh` knows a host by name, never by port.
-        (host.split_once(':').map_or(host, |(host, _)| host), path)
-    } else {
-        let (authority, path) = url.split_once(':')?;
-        if authority.contains('/') {
-            return None;
-        }
-        let host = authority
-            .rsplit_once('@')
-            .map_or(authority, |(_, host)| host);
-        (host, path)
-    };
-    let path = path.trim_matches('/');
-    let path = path.strip_suffix(".git").unwrap_or(path);
-    let (owner, repo) = path.split_once('/')?;
-    (!host.is_empty() && !owner.is_empty() && !repo.is_empty() && !repo.contains('/'))
-        .then(|| format!("{host}/{owner}/{repo}"))
-}
-
-/// The URL without the user information of a `scheme://` authority, which can
-/// carry a token.
-///
-/// Everything up to the last `@` is dropped, because an unencoded password may
-/// itself contain `/` or `@`. An `@` later in the path over-redacts, which is
-/// safe for a message.
-pub(crate) fn redact_userinfo(url: &str) -> String {
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return url.to_string();
-    };
-    rest.rsplit_once('@').map_or_else(
-        || url.to_string(),
-        |(_, after)| format!("{scheme}://{after}"),
-    )
-}
-
 fn escape_inline(value: &str) -> String {
     value.replace('\\', "\\\\").replace('`', "\\`")
 }
@@ -119,7 +70,7 @@ fn escape_inline(value: &str) -> String {
 #[cfg(test)]
 // ast-grep-ignore: inline-test-module -- TODO(FRK-045)
 mod tests {
-    use super::{github_repo, redact_userinfo};
+    use ctl_core::git::{parse_remote, redact_userinfo};
 
     #[test]
     fn strips_ports_for_every_scheme() {
@@ -128,9 +79,10 @@ mod tests {
             "http://ghe.example.com:8080/example/downstream",
             "ssh://git@ghe.example.com:2222/example/downstream.git",
         ] {
+            let repo = parse_remote(url).expect(url);
             assert_eq!(
-                github_repo(url).as_deref(),
-                Some("ghe.example.com/example/downstream"),
+                format!("{}/{}/{}", repo.host, repo.owner, repo.name),
+                "ghe.example.com/example/downstream",
                 "{url}"
             );
         }
@@ -169,9 +121,10 @@ mod tests {
             "git@github.com:example/downstream.git",
             "github.com:example/downstream/",
         ] {
+            let repo = parse_remote(url).expect(url);
             assert_eq!(
-                github_repo(url).as_deref(),
-                Some("github.com/example/downstream"),
+                format!("{}/{}/{}", repo.host, repo.owner, repo.name),
+                "github.com/example/downstream",
                 "{url}"
             );
         }
@@ -187,7 +140,7 @@ mod tests {
             "https://github.com/example/downstream/extra",
             "git@github.com:downstream.git",
         ] {
-            assert_eq!(github_repo(url), None, "{url}");
+            assert!(parse_remote(url).is_err(), "{url}");
         }
     }
 }

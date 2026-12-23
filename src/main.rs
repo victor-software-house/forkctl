@@ -16,6 +16,7 @@ mod app;
 mod cli;
 mod completion;
 mod error;
+mod github;
 mod ledger;
 mod manifest;
 mod manifest_codec;
