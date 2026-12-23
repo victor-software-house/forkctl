@@ -490,7 +490,7 @@ pub(super) fn protocol() -> SkillTopic {
                     indoc! {r#"
                         mise run fork status --format json
                         mise run fork api schema --document bundle
-                        printf '%s' '{"protocol_version":2,"mode":"execute","request":{"command":"check","arguments":{"scope":"repository"}}}' \
+                        printf '%s' '{"protocol_version":3,"mode":"execute","request":{"command":"check","arguments":{"scope":"repository"}}}' \
                           | mise run fork api call
                     "#}
                 }

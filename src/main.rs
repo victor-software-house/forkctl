@@ -26,7 +26,6 @@ mod process;
 mod proposal;
 mod protocol;
 mod report;
-mod skill;
 mod state;
 mod update;
 
@@ -39,7 +38,7 @@ use std::{env, io};
 use anyhow::{Context, Result};
 use app::App;
 use clap::CommandFactory;
-use cli::{Cli, CliAction, CompletionShell};
+use cli::{Cli, CliAction, CompletionShell, skill};
 use ctl_core::{App as Chassis, ColorMode, FormatName, View, format};
 use error::{AppError, AppResult};
 #[cfg(target_env = "musl")]

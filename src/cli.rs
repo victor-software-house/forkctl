@@ -1,3 +1,5 @@
+pub(crate) mod skill;
+
 use std::path::PathBuf;
 use std::result;
 

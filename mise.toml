@@ -59,7 +59,7 @@ packslip = { version = "1.11.6", lazy = true, lazy_bins = ["packslip"] }
 ast-grep = "0.45.0"
 # Test-only: the hook-composition test runs a real lefthook, and CI loads no dev profile.
 # version:check keeps it equal to mise.dev.toml's, which arms the hooks.
-lefthook = "2.2.2"
+lefthook = "2.3.3"
 
 # The shared Rust tasks read their toolchains from here and name none.
 [env]

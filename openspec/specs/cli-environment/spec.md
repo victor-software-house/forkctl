@@ -14,12 +14,12 @@ Help, version, hidden options, and the `--no-*` side of a pair SHALL NOT read a 
 
 #### Scenario: A variable sets the output format
 
-- **WHEN** the operator runs `forkctl instructions` with `FORKCTL_FORMAT=json`
-- **THEN** stdout is one JSON document whose `command` is `instructions`
+- **WHEN** the operator runs `forkctl status` with `FORKCTL_FORMAT=json`
+- **THEN** stdout is one JSON document whose `command` is `status`
 
 #### Scenario: The command line wins over the variable
 
-- **WHEN** the operator runs `forkctl --format pretty instructions` with `FORKCTL_FORMAT=json`
+- **WHEN** the operator runs `forkctl --format pretty status` with `FORKCTL_FORMAT=json`
 - **THEN** stdout is the pretty rendering, not JSON
 
 ### Requirement: FORKCTL_MANIFEST selects the manifest
