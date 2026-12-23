@@ -4,7 +4,7 @@
 
 ### Requirement: Repeated proposals update the branch in place
 
-A later `publish --propose` SHALL replace the existing proposal branch with a new net-tree commit pushed over Smart HTTP `git-receive-pack` via `ctl-github`, without invoking local `git push`.
+A later `publish --propose` SHALL replace the existing proposal branch with a new net-tree commit pushed over Smart HTTP `git-receive-pack` via `ctl-git`, without invoking local `git push`.
 It SHALL pass `Lease::ExpectOid(tip)` for the remote tip read immediately before the push, or `Lease::ExpectAbsent` when none existed.
 
 #### Scenario: Second proposal after the stack changed
@@ -20,7 +20,7 @@ It SHALL pass `Lease::ExpectOid(tip)` for the remote tip read immediately before
 
 ### Requirement: Proposal pull requests target the downstream repository
 
-Every GitHub REST and Smart HTTP call made by `publish --propose` SHALL target the host, owner, and name parsed via `ctl-github`, and the host SHALL be `github.com` or an explicitly configured GitHub Enterprise host (`FORKCTL_GITHUB_HOST`).
+Every GitHub REST (`X-GitHub-Api-Version: 2026-03-10`) and Smart HTTP call made by `publish --propose` SHALL target the host, owner, and name parsed via `ctl-git`, and the host SHALL be `github.com` or an explicitly configured GitHub Enterprise host (`FORKCTL_GITHUB_HOST`).
 Unrecognized URLs or unlisted hosts SHALL fail with `invalid_request` before resolving a token or pushing, with no port or credentials in the error.
 
 #### Scenario: Fork clone with an upstream remote

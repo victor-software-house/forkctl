@@ -4,13 +4,13 @@
 
 `forkctl` owns audited StGit patch stacks ([AGENTS.md][agents]).
 Its two branch-creating remote operations (`init` creating `<downstream branch>` and `publish --propose` creating `forkctl/proposal/<branch>`) currently shell out to `git push`, and `publish --propose` / `publish --promote <url>` shell out to `gh` ([`init.rs`][init-rs], [`publish.rs`][publish-rs]).
-Once `ctl-core` ships `ctl-github` (`CTC-096`), `forkctl` can perform both operations directly over GitHub REST and Smart HTTP v1 `git-receive-pack` with no `gh` binary and no local `git push` hook interaction.
+Once `ctl-core` ships `ctl-git` and `ctl-forge` (`CTC-096`), `forkctl` can enable only `git-push`, `forge-blocking`, and the three GitHub REST domains it uses (`forge-github-git`, `forge-github-repos`, `forge-github-pulls`, targeting GitHub API `2026-03-10`) to perform both operations natively with no `gh` binary and no local `git push` hook interaction.
 
 ## Decisions
 
 ### 1. Bootstrap `init`: REST `create_ref` first, Smart HTTP fallback, then `set_default_branch`
 
-When the downstream remote URL parses via `ctl_github::parse_remote` and its host is `github.com` (or an explicitly configured GitHub Enterprise host via `--github-host` / `FORKCTL_GITHUB_HOST`):
+When the downstream remote URL parses via `ctl_git::parse_remote` and its host is `github.com` (or an explicitly configured GitHub Enterprise host via `--github-host` / `FORKCTL_GITHUB_HOST`):
 
 1. Resolve the GitHub token before any local or remote write.
 2. When `refs/heads/<downstream branch>` is absent, check whether the base commit already exists on the downstream repository (`GitHubClient::commit_exists`).
@@ -24,11 +24,11 @@ When the downstream remote URL parses via `ctl_github::parse_remote` and its hos
 
 ### 2. Proposals: exact-lease Smart HTTP push and native REST pull requests
 
-Replace `git push` and all four `self.gh(...)` calls in [`publish.rs`][publish-rs] with `ctl-github`:
+Replace `git push` and all four `self.gh(...)` calls in [`publish.rs`][publish-rs] with `ctl-git` and `ctl-forge`:
 
 1. Before pushing, resolve the token and check `GitHubClient::find_open_pr` for head `forkctl/proposal/<branch>` targeting `<branch>` (same repository only).
    Any auth or API error fails closed before creating or pushing the proposal commit.
-2. Push the net-tree review commit to `refs/heads/forkctl/proposal/<branch>` via `ctl_github::push_ref` with `Lease::ExpectOid(tip)` when the remote branch existed or `Lease::ExpectAbsent` when it did not.
+2. Push the net-tree review commit to `refs/heads/forkctl/proposal/<branch>` via `ctl_git::push_ref` (using `ctl-forge`'s GitHub `x-access-token` credential helper) with `Lease::ExpectOid(tip)` when the remote branch existed or `Lease::ExpectAbsent` when it did not.
    A concurrent writer triggers `PushError::RemoteAdvanced`, mapped to `DomainError::remote_advanced`, leaving local `refs/heads/forkctl/proposal/<branch>` untouched.
 3. Update the local proposal ref only after the remote accepts the push, then create (`POST /pulls`, `draft: true`) or update (`PATCH /pulls/{number}`) the draft pull request via `GitHubClient`.
 4. In `publish --promote <pr-url>`, parse the pull request URL and read its head commit SHA via `GitHubClient::get_pr_head` instead of `gh pr view`.
@@ -38,7 +38,7 @@ Replace `git push` and all four `self.gh(...)` calls in [`publish.rs`][publish-r
 
 ### 3. Token resolution with zero secret-manager coupling
 
-Delegate token resolution to `ctl_github::TokenResolver`:
+Delegate token resolution to `ctl_forge::TokenResolver`:
 
 1. `GITHUB_TOKEN`, else `GH_TOKEN` (same contract as `verctl` and GitHub Actions).
 2. Optional `--github-token-cmd` / `FORKCTL_GITHUB_TOKEN_CMD` command (executed directly via `shell-words`, never through a shell, only when env vars are unset).

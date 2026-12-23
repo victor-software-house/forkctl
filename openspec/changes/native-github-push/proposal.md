@@ -1,7 +1,7 @@
 # Proposal: Native GitHub REST and Smart HTTP push for `init` and `publish --propose`
 
 Queue row: [FRK-047][tasks].
-Depends on `ctl-github` from [ctl-core][ctl-core-repo] (`CTC-096`).
+Depends on `ctl-git` and `ctl-forge` from [ctl-core][ctl-core-repo] (`CTC-096`).
 
 ## Motivation
 
@@ -16,11 +16,12 @@ Depends on `ctl-github` from [ctl-core][ctl-core-repo] (`CTC-096`).
 
 ## Changes
 
-1. Adopt the `github` feature of `ctl-core` (`ctl-github`, once released) in [Cargo.toml][cargo-toml].
-2. Replace `git push` in bootstrap [`init`][init-rs] for GitHub remotes: when `refs/heads/<downstream branch>` is absent, create it via GitHub REST (`POST /repos/{owner}/{repo}/git/refs`) when the base commit already exists on the remote, or push the base commit over Smart HTTP `git-receive-pack` with `Lease::ExpectAbsent` when it does not.
+1. Adopt `ctl-core` features `git-push`, `forge-blocking`, `forge-github-git`, `forge-github-repos`, and `forge-github-pulls` (`ctl-git` and `ctl-forge`, once released) in [Cargo.toml][cargo-toml].
+   `forkctl` compiles only those three GitHub OpenAPI domains (`2026-03-10`) and omits GraphQL (`cynic`) and unrelated domains; fat LTO strips unused operations from final release binaries.
+2. Replace `git push` in bootstrap [`init`][init-rs] for GitHub remotes: when `refs/heads/<downstream branch>` is absent, create it via GitHub REST (`POST /repos/{owner}/{repo}/git/refs`) when the base commit already exists on the remote, or push the base commit over `ctl-git` Smart HTTP `git-receive-pack` with `Lease::ExpectAbsent` when it does not.
 3. Have bootstrap [`init`][init-rs] set the GitHub repository's `default_branch` to `<downstream branch>` after creating it, with `--no-set-default-branch` (`FORKCTL_NO_SET_DEFAULT_BRANCH`) to opt out.
-4. Replace `git push` and every `gh` invocation in [`publish --propose`][publish-rs] and `publish --promote <pr-url>` with `ctl-github` exact-lease Smart HTTP push (`Lease::ExpectAbsent` or `Lease::ExpectOid`) and native REST pull request calls.
-5. Resolve GitHub credentials through `ctl-github`'s `TokenResolver` (`GITHUB_TOKEN`, else `GH_TOKEN`, else optional `--github-token-cmd` / `FORKCTL_GITHUB_TOKEN_CMD`) with zero secret-manager coupling and no keychain; fail closed with a pre-filled GitHub token creation URL when no token is available.
+4. Replace `git push` and every `gh` invocation in [`publish --propose`][publish-rs] and `publish --promote <pr-url>` with `ctl-git` exact-lease Smart HTTP push (`Lease::ExpectAbsent` or `Lease::ExpectOid`) and `ctl-forge` generated GitHub REST pull request calls.
+5. Resolve GitHub credentials through `ctl-forge`'s `TokenResolver` (`GITHUB_TOKEN`, else `GH_TOKEN`, else optional `--github-token-cmd` / `FORKCTL_GITHUB_TOKEN_CMD`) with zero secret-manager coupling and no keychain; fail closed with a pre-filled GitHub token creation URL when no token is available.
 6. Remove the `gh` runtime dependency from [AGENTS.md][agents], [README.md][readme], [SKILL.md.jinja][skill-tpl], and [instructions.md.jinja][inst-tpl].
 
 ## Impact

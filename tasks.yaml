@@ -63,12 +63,12 @@ queue:
       - rust_declarative_tests is true in .copier-answers.yml and mise run lint:patterns passes with zero errors.
 
   - id: FRK-047
-    title: Replace gh and git push with ctl-github in init and publish --propose
+    title: Replace gh and git push with ctl-git and ctl-forge in init and publish --propose
     scope: feature
     outcome: >-
       forkctl creates downstream branches, sets the default branch, and pushes
-      proposals natively over GitHub REST and Smart HTTP without shelling out to gh or
-      triggering local git pre-push hooks.
+      proposals natively over GitHub REST (2026-03-10) and Smart HTTP without
+      shelling out to gh or triggering local git pre-push hooks.
     blocked_by: []
     acceptance:
       - forkctl init creates missing GitHub downstream branches via REST or Smart HTTP and sets the default branch.
@@ -76,7 +76,7 @@ queue:
       - Missing GitHub auth fails closed with a pre-filled token setup URL and supports an optional token command.
     plan: openspec/changes/native-github-push/proposal.md
     notes:
-      - Depends on ctl-core CTC-096 releasing ctl-github.
+      - Depends on ctl-core CTC-096 releasing ctl-git and ctl-forge.
 horizon:
   - id: FRK-009
     title: Install StGit without compiling it
