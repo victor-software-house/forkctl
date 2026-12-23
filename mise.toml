@@ -46,8 +46,6 @@ rust = [
   { version = "nightly-2026-11-01", profile = "minimal", components = "rustfmt" },
 ]
 mr-boxington = "2.2.1-vsh.1"
-# forkctl's own tools.
-"cargo:stgit" = { version = "2.6.1", depends = ["rust"] }
 # test runs on nextest, and test:isolated runs it one test at a time.
 "github:nextest-rs/nextest" = "cargo-nextest-0.9.143"
 usage = "7.3.0"
