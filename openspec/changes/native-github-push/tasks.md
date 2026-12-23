@@ -8,13 +8,13 @@ Compile, format, lint, and test commands run on the build host.
 
 - [ ] 1.1 Bump `ctl-core` in [Cargo.toml][cargo-toml] to the release that ships `ctl-git` and `ctl-forge` and enable `git-push`, `forge-blocking`, `forge-github-git`, `forge-github-repos`, and `forge-github-pulls` (keeping `forge-github-graphql` and other domains disabled).
   Verify: `cargo check --locked` passes and `cargo tree` excludes `cynic` and unused GitHub domains on the build host.
-- [ ] 1.2 Add `--github-token-cmd` (`FORKCTL_GITHUB_TOKEN_CMD`), `--github-host` (`FORKCTL_GITHUB_HOST`), and `--no-set-default-branch` (`FORKCTL_NO_SET_DEFAULT_BRANCH`) to `src/cli.rs` and `src/protocol.rs`, plus `github_auth_missing` and `github_api_failed` error variants in `src/error.rs`; reject hosts outside `github.com` and the configured host with `invalid_request` before token resolution.
+- [ ] 1.2 Add `--github-token-cmd` (`FORKCTL_GITHUB_TOKEN_CMD`), `--github-host` (`FORKCTL_GITHUB_HOST`), and `--no-set-default-branch` (`FORKCTL_NO_SET_DEFAULT_BRANCH`) to `src/cli.rs` and `src/protocol.rs`, plus `github_auth_missing` and `github_api_failed` error variants in `src/error.rs`; on GitHub-native paths (`publish --propose`, `publish --promote`), reject hosts outside `github.com` and the configured host with `invalid_request` before token resolution, while `init` treats unlisted hosts as non-GitHub remotes and keeps `git push` without resolving a token.
   Verify: CLI parser, host allowlist, and JSON schema tests pass (`cargo nextest run`).
 
 ## 2. Bootstrap `init` on GitHub remotes
 
 - [ ] 2.1 Update [`src/app/init.rs`][init-rs] so missing downstream branches on GitHub remotes use `GitHubClient::commit_exists` + `create_ref` (or Smart HTTP `push_ref` with `Lease::ExpectAbsent` when the base commit is absent remotely) and then `set_default_branch` unless `--no-set-default-branch` is set, keeping `git push` for non-GitHub remotes.
-  Verify: `wiremock` integration tests cover existing base commit (`POST /git/refs`), missing base commit (Smart HTTP), default-branch update, `--no-set-default-branch`, unlisted host rejected before token resolution, missing-token error with pre-filled URL, and plan-mode zero-network execution.
+  Verify: `wiremock` integration tests cover existing base commit (`POST /git/refs`), missing base commit (Smart HTTP), default-branch update, `--no-set-default-branch`, non-GitHub/unlisted host falling back to `git push` without token lookup, missing-token error with pre-filled URL, and plan-mode zero-network execution.
 
 ## 3. Proposals and promote without `gh` or `git push`
 
