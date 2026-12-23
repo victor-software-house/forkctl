@@ -92,6 +92,13 @@ cmd init display_order=7 args_override_self=#false help="Bootstrap a new contrac
     flag "-r --required-text" help="Required repository text as PATH=TEXT; repeatable" var=#true help_heading=Contracts {
         arg <REQUIRED_TEXT>… var=#true
     }
+    flag --no-set-default-branch help="Skip setting the GitHub repository's default branch during bootstrap" help_heading=GitHub
+    flag --github-token-cmd help="Command whose trimmed first line of stdout supplies a GitHub token when `GITHUB_TOKEN` and `GH_TOKEN` are unset" help_heading=GitHub {
+        arg <GITHUB_TOKEN_CMD>
+    }
+    flag --github-host help="Additional allowed GitHub Enterprise hostname" help_heading=GitHub {
+        arg <GITHUB_HOST>
+    }
     flag "-n --dry-run --preview" help="Validate and print the plan. Write nothing" help_heading=Execution
     complete ledger type=path
     complete exports type=dir
@@ -267,7 +274,7 @@ cmd upgrade display_order=13 args_override_self=#false help="Rewrite a manifest 
 cmd publish display_order=14 args_override_self=#false help="Publish the managed branch using the repository default, or an explicit mode" unknown_flags=error {
     flag --rewrite help="Exact-lease rewrite. Overrides the repository default" help_heading=Mode
     flag --append help="Keep the previous tip as an ancestor and fast-forward" help_heading=Mode
-    flag --propose help="Push a leased net-tree proposal branch and open or update its draft PR with `gh`" help_heading=Mode
+    flag --propose help="Push a leased net-tree proposal branch and open or update its draft PR via the GitHub API" help_heading=Mode
     flag --promote help="Promote an exact proposal to the downstream branch" help_heading=Mode
     flag --proposal help="Proposal branch, tag, or URL used by --promote" help_heading=Mode {
         arg <PROPOSAL>
@@ -280,6 +287,12 @@ cmd publish display_order=14 args_override_self=#false help="Publish the managed
                 choice propose help="Open a proposal of the net tree. `publish --promote` later moves the lease"
             }
         }
+    }
+    flag --github-token-cmd help="Command whose trimmed first line of stdout supplies a GitHub token when `GITHUB_TOKEN` and `GH_TOKEN` are unset" help_heading=GitHub {
+        arg <GITHUB_TOKEN_CMD>
+    }
+    flag --github-host help="Additional allowed GitHub Enterprise hostname" help_heading=GitHub {
+        arg <GITHUB_HOST>
     }
     flag "-n --dry-run --preview" help="Validate and print the plan. Write nothing" help_heading=Execution
 }

@@ -1,9 +1,13 @@
+use ctl_core::git::gix::ObjectId;
+use ctl_core::git::{Lease, RemoteRepo};
+
+use super::github::{self, GitHubOptions, ProposalPrSpec, SmartHttpPush};
 use super::{App, recovery_id};
 use crate::error::{AppError, AppResult as Result, DomainError, InternalResultExt as _};
 use crate::manifest::{PublishMode, RecoveryEvidence};
 use crate::manifest_edit::ManifestEdit;
 use crate::process::{capture, run, run_operator, succeeds};
-use crate::proposal::{self, ProposalText};
+use crate::proposal;
 use crate::protocol::{CommandResult, ExecutionMode, MutationPlan, PublishArgs, PublishResult};
 
 const READY_TO_PUBLISH: &str = "ready_to_publish";
@@ -41,12 +45,12 @@ impl App {
             }
         }
         if args.promote {
-            return self.publish_promote(args.proposal.as_deref(), mode);
+            return self.publish_promote(args, mode);
         }
         match args.mode.unwrap_or(self.manifest()?.downstream.publish) {
             PublishMode::Rewrite => self.publish_rewrite(mode),
             PublishMode::Append => self.publish_append(mode),
-            PublishMode::Propose => self.publish_propose(mode),
+            PublishMode::Propose => self.publish_propose(args, mode),
         }
     }
 
@@ -200,7 +204,17 @@ impl App {
         ))
     }
 
-    fn publish_propose(&self, mode: ExecutionMode) -> Result<CommandResult> {
+    fn resolve_proposal_lease(&self, remote: &str, local_ref: &str) -> Result<Lease> {
+        let Some(tip) = self.remote_ref_sha_if_present(remote, local_ref)? else {
+            return Ok(Lease::ExpectAbsent);
+        };
+        let oid = ObjectId::from_hex(tip.as_bytes()).map_err(|error| {
+            DomainError::invalid_request(format!("invalid remote proposal OID {tip}: {error}"))
+        })?;
+        Ok(Lease::ExpectOid(oid))
+    }
+
+    fn publish_propose(&self, args: &PublishArgs, mode: ExecutionMode) -> Result<CommandResult> {
         let publication = self.preflight_publication(PublishMode::Propose)?;
         if publication.remote_sha == publication.head {
             return self.already_published(&publication, PublishMode::Propose, mode);
@@ -211,7 +225,7 @@ impl App {
                 command: "publish".into(),
                 reads: vec![publication.head.clone(), publication.remote_sha],
                 writes: Vec::new(),
-                hooks: vec!["git push of proposal branch".into()],
+                hooks: Vec::new(),
                 ref_updates: vec![format!("HEAD^{{tree}} -> refs/heads/{proposal_branch}")],
                 paths: Vec::new(),
                 requires_confirmation: false,
@@ -219,10 +233,21 @@ impl App {
         }
         let remote = self.manifest()?.downstream.remote.clone();
         let branch = self.manifest()?.downstream.branch.clone();
-        // Every pull-request failure that needs no push is caught here, before
-        // the push.
-        let github_repo = self.downstream_github_repo(&remote)?;
-        let open_pull_request = self.open_proposal_pr(&github_repo, &proposal_branch, &branch)?;
+        let github_options = GitHubOptions {
+            token_cmd: args.github_token_cmd.as_deref(),
+            host: args.github_host.as_deref(),
+        };
+        // Host validation, token resolution, and open-PR check run before
+        // creating the proposal commit or pushing.
+        let github_repo = self.downstream_github_repo(
+            &remote,
+            github_options.host,
+            "publish --propose opens its pull request there",
+        )?;
+        let client = github::build_client(&github_repo, github_options)?;
+        let runner = github::blocking_runner()?;
+        let open_pull_request =
+            github::find_open_pr(&runner, &client, &github_repo, &proposal_branch, &branch)?;
         let tree = capture(&self.repo, "git", ["rev-parse", "HEAD^{tree}"])?;
         let review = capture(
             &self.repo,
@@ -237,24 +262,19 @@ impl App {
             ],
         )?;
         let local_ref = format!("refs/heads/{proposal_branch}");
-        // Each proposal is a new commit on the downstream tip, so an update
-        // replaces the previous proposal. The lease names the tip read
-        // here; an empty lease requires absence.
-        let proposal_tip = self.remote_ref_sha_if_present(&remote, &local_ref)?;
+        let lease = self.resolve_proposal_lease(&remote, &local_ref)?;
         let pushed_ref = format!("{review}:{local_ref}");
-        run_operator(
-            &self.repo,
-            "git",
-            [
-                "push",
-                "--progress",
-                &format!(
-                    "--force-with-lease={local_ref}:{}",
-                    proposal_tip.unwrap_or_default()
-                ),
-                &remote,
-                &pushed_ref,
-            ],
+        github::push_ref_smart_http(
+            SmartHttpPush {
+                repo_dir: &self.repo,
+                remote_name: &remote,
+                target: &github_repo,
+                ref_name: &local_ref,
+                new_oid_hex: &review,
+                lease,
+                options: github_options,
+            },
+            client.token(),
         )?;
         // The local proposal ref moves only after the remote accepted the
         // proposal, so a rejected push never leaves an unreviewed
@@ -265,12 +285,17 @@ impl App {
             let text =
                 proposal::render(self.manifest()?, &publication.head, &publication.remote_sha)
                     .internal("render the proposal pull request")?;
-            self.write_proposal_pr(
-                &github_repo,
-                open_pull_request,
-                &proposal_branch,
-                &branch,
-                &text,
+            github::upsert_proposal_pr(
+                &runner,
+                &client,
+                ProposalPrSpec {
+                    target: &github_repo,
+                    existing: open_pull_request.as_ref(),
+                    head_branch: &proposal_branch,
+                    base_branch: &branch,
+                    title: &text.title,
+                    body: &text.body,
+                },
             )
         };
         let proposal_url = after_push().map_err(|error| match error {
@@ -293,113 +318,30 @@ impl App {
         }))
     }
 
-    fn downstream_github_repo(&self, remote: &str) -> Result<String> {
+    fn downstream_github_repo(
+        &self,
+        remote: &str,
+        allowed_host: Option<&str>,
+        context: &str,
+    ) -> Result<RemoteRepo> {
         let url = capture(
             &self.repo,
             "git",
             ["config", "--get", &format!("remote.{remote}.url")],
         )?;
-        proposal::github_repo(&url).ok_or_else(|| {
-            DomainError::invalid_request(format!(
-                "downstream remote {remote} URL {} names no GitHub repository; publish --propose opens its pull request there",
-                proposal::redact_userinfo(&url)
-            ))
-            .into()
-        })
+        github::require_allowed_remote(remote, &url, allowed_host, context)
     }
 
-    fn open_proposal_pr(
-        &self,
-        github_repo: &str,
-        proposal_branch: &str,
-        branch: &str,
-    ) -> Result<Option<String>> {
-        let url = self.gh(&[
-            "pr",
-            "list",
-            "--repo",
-            github_repo,
-            "--head",
-            proposal_branch,
-            "--base",
-            branch,
-            "--state",
-            "open",
-            // `--head` matches a branch name in any fork; reuse only this
-            // repository's branch.
-            "--json",
-            "url,isCrossRepository",
-            "--jq",
-            "map(select(.isCrossRepository | not)) | .[0].url // empty",
-        ])?;
-        Ok((!url.is_empty()).then_some(url))
-    }
-
-    fn write_proposal_pr(
-        &self,
-        github_repo: &str,
-        open_pull_request: Option<String>,
-        proposal_branch: &str,
-        branch: &str,
-        text: &ProposalText,
-    ) -> Result<String> {
-        if let Some(url) = open_pull_request {
-            self.gh(&[
-                "pr",
-                "edit",
-                &url,
-                "--repo",
-                github_repo,
-                "--title",
-                &text.title,
-                "--body",
-                &text.body,
-            ])?;
-            return Ok(url);
-        }
-        let output = self.gh(&[
-            "pr",
-            "create",
-            "--repo",
-            github_repo,
-            "--draft",
-            "--base",
-            branch,
-            "--head",
-            proposal_branch,
-            "--title",
-            &text.title,
-            "--body",
-            &text.body,
-        ])?;
-        output
-            .lines()
-            .map(str::trim)
-            .rfind(|line| line.starts_with("http"))
-            .map(ToOwned::to_owned)
-            .ok_or_else(|| AppError::internal_message("gh pr create printed no pull request URL"))
-    }
-
-    fn gh(&self, args: &[&str]) -> Result<String> {
-        match capture(&self.repo, "gh", args) {
-            Err(AppError::Internal(error)) => {
-                Err(
-                    DomainError::program_unavailable("gh", args, &self.repo, &format!("{error:#}"))
-                        .into(),
-                )
-            }
-            result => result,
-        }
-    }
-
-    fn publish_promote(
-        &self,
-        proposal: Option<&str>,
-        mode: ExecutionMode,
-    ) -> Result<CommandResult> {
+    fn publish_promote(&self, args: &PublishArgs, mode: ExecutionMode) -> Result<CommandResult> {
         let publication = self.preflight_publication(PublishMode::Rewrite)?;
-        let (proposal_branch, review) = match proposal {
-            Some(url) if url.contains("://") => self.proposal_pr_head(url)?,
+        let (proposal_branch, review) = match args.proposal.as_deref() {
+            Some(url) if url.contains("://") => {
+                let github_options = GitHubOptions {
+                    token_cmd: args.github_token_cmd.as_deref(),
+                    host: args.github_host.as_deref(),
+                };
+                self.proposal_pr_head(url, github_options)?
+            }
             proposal => {
                 let proposal_branch = proposal
                     .map(ToOwned::to_owned)
@@ -451,41 +393,56 @@ impl App {
 
     /// The head branch and commit of a proposal pull request in the
     /// downstream repository, fetched from the downstream remote. The commit
-    /// `gh` reports must be the one fetched, so a proposal updated in between
-    /// is never promoted unread.
-    fn proposal_pr_head(&self, url: &str) -> Result<(String, String)> {
+    /// the GitHub API reports must be the one fetched, so a proposal updated in
+    /// between is never promoted unread.
+    fn proposal_pr_head(
+        &self,
+        url: &str,
+        github_options: GitHubOptions<'_>,
+    ) -> Result<(String, String)> {
         let remote = self.manifest()?.downstream.remote.clone();
-        let github_repo = self.downstream_github_repo(&remote)?;
-        let number = url
+        let github_repo = self.downstream_github_repo(
+            &remote,
+            github_options.host,
+            "publish --promote reads pull requests there",
+        )?;
+        let repo_prefix = format!(
+            "{}/{}/{}",
+            github_repo.host, github_repo.owner, github_repo.name
+        );
+        let number_str = url
             .strip_prefix("https://")
             // GitHub ignores the case of hosts, owners, and repository names.
             .and_then(|rest| {
-                let (repo, rest) = rest.split_at_checked(github_repo.len())?;
-                repo.eq_ignore_ascii_case(&github_repo).then_some(rest)
+                let (repo, rest) = rest.split_at_checked(repo_prefix.len())?;
+                repo.eq_ignore_ascii_case(&repo_prefix).then_some(rest)
             })
             .and_then(|rest| rest.strip_prefix("/pull/"))
             .filter(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
             .ok_or_else(|| {
                 DomainError::invalid_request(format!(
-                    "--proposal {url} is not a pull request URL of the downstream repository https://{github_repo}"
+                    "--proposal {url} is not a pull request URL of the downstream repository https://{repo_prefix}"
                 ))
             })?;
-        let head = self.gh(&[
-            "pr",
-            "view",
-            number,
-            "--repo",
-            &github_repo,
-            "--json",
-            "headRefOid,headRefName,isCrossRepository",
-            "--jq",
-            r#"select(.isCrossRepository | not) | "\(.headRefOid) \(.headRefName)""#,
-        ])?;
-        let (oid, branch) = head.split_once(' ').ok_or_else(|| {
+        let number: u64 = number_str.parse().map_err(|_parse_err| {
             DomainError::invalid_request(format!(
-                "pull request {url} comes from another repository; promote only a proposal pushed to {remote}"
+                "--proposal {url} has an out-of-range pull request number"
             ))
         })?;
+        let client = github::build_client(&github_repo, github_options)?;
+        let runner = github::blocking_runner()?;
+        let head = github::get_pr_head(&runner, &client, &github_repo, number)?;
+        let target_full_name = github_repo.slug();
+        let is_same_repo = head
+            .head_repo_full_name
+            .as_deref()
+            .is_some_and(|full_name| full_name.eq_ignore_ascii_case(&target_full_name));
+        if !is_same_repo {
+            return Err(DomainError::invalid_request(format!(
+                "pull request {url} comes from another repository; promote only a proposal pushed to {remote}"
+            ))
+            .into());
+        }
         run(
             &self.repo,
             "git",
@@ -493,17 +450,18 @@ impl App {
                 "fetch",
                 "--no-tags",
                 &remote,
-                &format!("refs/heads/{branch}"),
+                &format!("refs/heads/{}", head.head_ref),
             ],
         )?;
         let fetched = capture(&self.repo, "git", ["rev-parse", "FETCH_HEAD^{commit}"])?;
-        if fetched != oid {
+        if fetched != head.head_sha {
             return Err(DomainError::invalid_request(format!(
-                "proposal {branch} moved to {fetched} after pull request {url} reported {oid}; review it, then promote again"
+                "proposal {} moved to {fetched} after pull request {url} reported {}; review it, then promote again",
+                head.head_ref, head.head_sha
             ))
             .into());
         }
-        Ok((branch.to_string(), fetched))
+        Ok((head.head_ref, fetched))
     }
 
     fn preflight_publication(&self, publish_mode: PublishMode) -> Result<Publication> {

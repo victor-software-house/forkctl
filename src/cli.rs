@@ -124,8 +124,24 @@ pub(crate) struct InitCliArgs {
     /// Required repository text as PATH=TEXT; repeatable.
     #[arg(short = 'r', long, help_heading = "Contracts", value_parser = parse_required_text)]
     pub required_text: Vec<RequiredText>,
+    /// Skip setting the GitHub repository's default branch during bootstrap.
+    #[arg(long, help_heading = "GitHub")]
+    pub no_set_default_branch: bool,
+    #[command(flatten)]
+    pub github: GitHubCliArgs,
     #[command(flatten)]
     pub execution: DryRunArgs,
+}
+
+#[derive(Args)]
+pub(crate) struct GitHubCliArgs {
+    /// Command whose trimmed first line of stdout supplies a GitHub token when
+    /// `GITHUB_TOKEN` and `GH_TOKEN` are unset.
+    #[arg(long, help_heading = "GitHub")]
+    pub github_token_cmd: Option<String>,
+    /// Additional allowed GitHub Enterprise hostname.
+    #[arg(long, help_heading = "GitHub")]
+    pub github_host: Option<String>,
 }
 
 #[derive(Args)]
@@ -381,7 +397,7 @@ pub(crate) struct PublishCliArgs {
     #[arg(long, group = "publish_mode", help_heading = "Mode")]
     pub append: bool,
     /// Push a leased net-tree proposal branch and open or update its draft PR
-    /// with `gh`.
+    /// via the GitHub API.
     #[arg(long, group = "publish_mode", help_heading = "Mode")]
     pub propose: bool,
     /// Promote an exact proposal to the downstream branch.
@@ -394,6 +410,8 @@ pub(crate) struct PublishCliArgs {
     /// --set-default is the only action.
     #[arg(long, value_enum, help_heading = "Mode")]
     pub set_default: Option<PublishMode>,
+    #[command(flatten)]
+    pub github: GitHubCliArgs,
     #[command(flatten)]
     pub execution: DryRunArgs,
 }
@@ -470,6 +488,9 @@ impl Cli {
                     allow_base: args.allow_base,
                     required_text: args.required_text,
                     publish: args.publish,
+                    github_token_cmd: args.github.github_token_cmd,
+                    github_host: args.github.github_host,
+                    no_set_default_branch: args.no_set_default_branch,
                 })),
                 mode: mode(args.execution.dry_run),
             },
@@ -514,6 +535,8 @@ impl Cli {
                         set_default: args.set_default,
                         promote: args.promote,
                         proposal: args.proposal,
+                        github_token_cmd: args.github.github_token_cmd,
+                        github_host: args.github.github_host,
                     })),
                     mode: mode(args.execution.dry_run),
                 }

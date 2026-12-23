@@ -233,10 +233,18 @@ victor-software-house runs one private App for this, `forkctl`, shared by every 
 |:--|:--|:--|
 | Contents | write | pushing `forkctl/proposal/<branch>`, including workflow files from upstream |
 | Workflows | write | the same push when it changes `.github/workflows/` |
-| Pull requests | write | `gh pr create` and `gh pr edit` on the proposal |
+| Pull requests | write | creating and updating the proposal pull request via GitHub REST |
 | Metadata | read | required by GitHub |
 
-It subscribes to no events and has no webhook. It is installed on selected repositories only, and a fork is added when it moves to `publish: propose` with a scheduled workflow. The org variable `FORKCTL_APP_CLIENT_ID` and the org secret `FORKCTL_APP_PRIVATE_KEY` are scoped to the same repositories. The calling workflow mints a token per run with `actions/create-github-app-token` (`client-id`, `private-key`), checks out with it, and passes it to `publish --propose` as `GH_TOKEN`. Promotion stays a manual `publish --promote`.
+It subscribes to no events and has no webhook. It is installed on selected repositories only, and a fork is added when it moves to `publish: propose` with a scheduled workflow. The org variable `FORKCTL_APP_CLIENT_ID` and the org secret `FORKCTL_APP_PRIVATE_KEY` are scoped to the same repositories. The calling workflow mints a token per run with `actions/create-github-app-token` (`client-id`, `private-key`), checks out with it, and passes it to `publish --propose` as `GITHUB_TOKEN` or `GH_TOKEN`. Promotion stays a manual `publish --promote`.
+
+### Native GitHub authentication and bootstrap
+
+Bootstrap `init` on a GitHub remote creates a missing downstream branch directly via the GitHub REST API (or Smart HTTP `git-receive-pack` with an absent lease when the base commit is not yet on the remote) and sets the repository's default branch unless `--no-set-default-branch` (`FORKCTL_NO_SET_DEFAULT_BRANCH`) is passed.
+`publish --propose` and `publish --promote <pr-url>` push proposal branches over Smart HTTP with an exact lease and manage pull requests directly via GitHub REST without invoking `gh` or local `git push` hooks.
+Credentials resolve in order: `GITHUB_TOKEN`, then `GH_TOKEN`, then `--github-token-cmd` (`FORKCTL_GITHUB_TOKEN_CMD`).
+Enterprise hosts opt in via `--github-host` (`FORKCTL_GITHUB_HOST`).
+When no token is available, forkctl fails closed with a pre-filled GitHub token creation URL.
 
 ## Hooks
 

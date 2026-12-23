@@ -2,6 +2,9 @@ use std::ffi::OsString;
 use std::iter;
 use std::path::Path;
 
+use ctl_core::git::Lease;
+
+use super::github::{self, GitHubOptions, SmartHttpPush};
 use super::{App, fetch_upstream, resolve_target, upstream_tracking_ref};
 use crate::error::{AppError, AppResult as Result, DomainError, InternalResultExt as _};
 use crate::manifest;
@@ -198,10 +201,29 @@ impl App {
             ),
         ];
         writes.extend(captured.iter().cloned());
+        let downstream_url = capture(
+            &self.repo,
+            "git",
+            [
+                "config",
+                "--get",
+                &format!("remote.{}.url", manifest.downstream.remote),
+            ],
+        )
+        .ok();
+        let github_options = GitHubOptions {
+            token_cmd: args.github_token_cmd.as_deref(),
+            host: args.github_host.as_deref(),
+        };
+        let github_target = downstream_url
+            .as_deref()
+            .and_then(|url| github::parse_allowed_remote(url, github_options.host));
         let mut hooks = vec!["commit-msg and pre-commit via StGit".to_string()];
         let mut ref_updates = Vec::new();
         if create_downstream {
-            hooks.push("git push creating the downstream branch".into());
+            if github_target.is_none() {
+                hooks.push("git push creating the downstream branch".into());
+            }
             ref_updates.push(format!(
                 "{} -> {} {downstream_ref} (create)",
                 target.commit, manifest.downstream.remote
@@ -219,34 +241,84 @@ impl App {
         if mode == ExecutionMode::Plan {
             return Ok(CommandResult::Plan(plan));
         }
-        // The downstream branch starts at the exact base, so the first publish
-        // is a plain fast-forward. The empty lease requires that the
-        // branch still does not exist.
-        if create_downstream {
-            run_operator(
+        let tracking_ref = format!("refs/remotes/{downstream_tracking}");
+        if let Some(gh_repo) = github_target {
+            let needs_github = create_downstream || !args.no_set_default_branch;
+            if needs_github {
+                let client = github::build_client(&gh_repo, github_options)?;
+                let runner = github::blocking_runner()?;
+                if create_downstream {
+                    github::create_branch_on_github(
+                        &runner,
+                        &client,
+                        SmartHttpPush {
+                            repo_dir: &self.repo,
+                            remote_name: &manifest.downstream.remote,
+                            target: &gh_repo,
+                            ref_name: &downstream_ref,
+                            new_oid_hex: &target.commit,
+                            lease: Lease::ExpectAbsent,
+                            options: github_options,
+                        },
+                    )?;
+                }
+                if !args.no_set_default_branch {
+                    github::ensure_default_branch(
+                        &runner,
+                        &client,
+                        &gh_repo,
+                        &manifest.downstream.branch,
+                    )?;
+                }
+            }
+            if create_downstream {
+                run(
+                    &self.repo,
+                    "git",
+                    ["update-ref", &tracking_ref, &target.commit],
+                )?;
+            } else {
+                run(
+                    &self.repo,
+                    "git",
+                    [
+                        "fetch",
+                        "--quiet",
+                        "--no-tags",
+                        &manifest.downstream.remote,
+                        &format!("+{downstream_ref}:{tracking_ref}"),
+                    ],
+                )?;
+            }
+        } else {
+            // The downstream branch starts at the exact base, so the first
+            // publish is a plain fast-forward. The empty lease requires that
+            // the branch still does not exist.
+            if create_downstream {
+                run_operator(
+                    &self.repo,
+                    "git",
+                    [
+                        "push",
+                        "--progress",
+                        &format!("--force-with-lease={downstream_ref}:"),
+                        &manifest.downstream.remote,
+                        &format!("{}:{downstream_ref}", target.commit),
+                    ],
+                )?;
+            }
+            run(
                 &self.repo,
                 "git",
                 [
-                    "push",
-                    "--progress",
-                    &format!("--force-with-lease={downstream_ref}:"),
+                    "fetch",
+                    "--quiet",
+                    "--no-tags",
                     &manifest.downstream.remote,
-                    &format!("{}:{downstream_ref}", target.commit),
+                    &format!("+{downstream_ref}:{tracking_ref}"),
                 ],
             )?;
         }
-        let tracking_ref = format!("refs/remotes/{downstream_tracking}");
-        run(
-            &self.repo,
-            "git",
-            [
-                "fetch",
-                "--quiet",
-                "--no-tags",
-                &manifest.downstream.remote,
-                &format!("+{downstream_ref}:{tracking_ref}"),
-            ],
-        )?;
         run(
             &self.repo,
             "git",

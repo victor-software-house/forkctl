@@ -201,7 +201,15 @@ fn bootstrap_section() -> Document {
                 li {
                     "Bootstrap adds untracked files inside the bookkeeping scope (such as "
                     code("mise.toml")
-                    ") to the bookkeeping patch, refuses all other dirty changes, creates a missing downstream branch at the base under an absent lease, and configures upstream tracking."
+                    ") to the bookkeeping patch, refuses all other dirty changes, creates a missing downstream branch at the base (via GitHub REST or Smart HTTP on GitHub remotes, updating "
+                    code("default_branch")
+                    " unless "
+                    code("--no-set-default-branch")
+                    " / "
+                    code("FORKCTL_NO_SET_DEFAULT_BRANCH")
+                    " is set, or via "
+                    code("git push")
+                    " on non-GitHub remotes), and configures upstream tracking."
                 }
                 li {
                     "Schema 2 manifests name a patch's " code("layer")
@@ -257,9 +265,13 @@ fn rebase_and_publish_section() -> Document {
                         li {
                             code("propose") ": pushes "
                             code("forkctl/proposal/<branch>")
-                            " (net tree vs current tip) under a lease and opens or updates a draft PR via "
-                            code("gh --repo")
-                            ". Do not merge the proposal PR directly; run "
+                            " (net tree vs current tip) over Smart HTTP under an exact lease and opens or updates a draft PR via the GitHub API ("
+                            code(["GITHUB_TOKEN", "GH_TOKEN", "FORKCTL_GITHUB_TOKEN_CMD"])
+                            "; allow Enterprise hosts with "
+                            code("--github-host")
+                            " / "
+                            code("FORKCTL_GITHUB_HOST")
+                            "). Do not merge the proposal PR directly; run "
                             code("publish --promote") " from a clone whose " code("HEAD")
                             " matches the proposal tree (" code("--proposal")
                             " overrides the ref or URL)."

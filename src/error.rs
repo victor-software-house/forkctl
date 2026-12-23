@@ -359,23 +359,12 @@ impl DomainError {
             .suggest(format!("git branch --set-upstream-to={expected} {branch}"))
     }
 
-    pub(crate) fn program_unavailable(
-        program: &str,
-        args: &[&str],
-        cwd: &Path,
-        cause: &str,
-    ) -> Self {
-        Self::new(
-            ApiErrorCode::SubprocessFailed,
-            format!("{program} could not run: {cause}"),
-            ErrorDetails::Subprocess {
-                program: program.to_string(),
-                args: args.iter().map(ToString::to_string).collect(),
-                cwd: cwd.display().to_string(),
-                exit_code: None,
-                stderr: cause.to_string(),
-            },
-        )
+    pub(crate) fn github_auth_missing(message: impl Into<String>) -> Self {
+        Self::new(ApiErrorCode::GithubAuthMissing, message, ErrorDetails::None)
+    }
+
+    pub(crate) fn github_api_failed(message: impl Into<String>) -> Self {
+        Self::new(ApiErrorCode::GithubApiFailed, message, ErrorDetails::None)
     }
 
     /// Marks a failure that happened after the proposal branch was pushed.

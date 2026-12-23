@@ -6,9 +6,7 @@
 [files]
 "src/app.rs" = 1213
 "src/app/patch.rs" = 1157
-"src/app/publish.rs" = 831
 "src/manifest.rs" = 922
-"src/protocol.rs" = 811
 
 [directories]
 "src" = 18
