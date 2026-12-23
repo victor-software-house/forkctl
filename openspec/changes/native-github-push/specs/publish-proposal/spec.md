@@ -20,13 +20,18 @@ It SHALL pass `Lease::ExpectOid(tip)` for the remote tip read immediately before
 
 ### Requirement: Proposal pull requests target the downstream repository
 
-Every GitHub REST and Smart HTTP call made by `publish --propose` SHALL target the host, owner, and name parsed from the downstream remote URL via `ctl-github`.
-When that URL names no repository, `publish --propose` SHALL fail with `invalid_request` before pushing, with no port in the host and no credentials in the error.
+Every GitHub REST and Smart HTTP call made by `publish --propose` SHALL target the host, owner, and name parsed via `ctl-github`, and the host SHALL be `github.com` or an explicitly configured GitHub Enterprise host (`FORKCTL_GITHUB_HOST`).
+Unrecognized URLs or unlisted hosts SHALL fail with `invalid_request` before resolving a token or pushing, with no port or credentials in the error.
 
 #### Scenario: Fork clone with an upstream remote
 
 - **WHEN** `origin` is `git@github.com:example/downstream.git`, the clone also has `upstream`, and `GITHUB_TOKEN` is set
 - **THEN** `publish --propose` sends REST and Smart HTTP requests to `example/downstream` on `github.com` and never invokes `gh`
+
+#### Scenario: Unlisted host fails before token resolution
+
+- **WHEN** `origin` is `https://attacker.example.com/example/downstream.git` and `FORKCTL_GITHUB_HOST` does not list `attacker.example.com`
+- **THEN** `publish --propose` fails with `invalid_request` before resolving a token or sending any HTTP request
 
 #### Scenario: Local path remote
 

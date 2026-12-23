@@ -10,13 +10,13 @@ Once `ctl-core` ships `ctl-github` (`CTC-096`), `forkctl` can perform both opera
 
 ### 1. Bootstrap `init`: REST `create_ref` first, Smart HTTP fallback, then `set_default_branch`
 
-When the downstream remote URL parses as a GitHub repository (`ctl_github::parse_remote`) and `refs/heads/<downstream branch>` is absent:
+When the downstream remote URL parses via `ctl_github::parse_remote` and its host is `github.com` (or an explicitly configured GitHub Enterprise host via `--github-host` / `FORKCTL_GITHUB_HOST`):
 
 1. Resolve the GitHub token before any local or remote write.
-2. Check whether the base commit already exists on the downstream repository (`GitHubClient::commit_exists`).
+2. When `refs/heads/<downstream branch>` is absent, check whether the base commit already exists on the downstream repository (`GitHubClient::commit_exists`).
    - On a standard GitHub fork where the base commit came from upstream, the object is already present: create `refs/heads/<downstream branch>` via `POST /repos/{owner}/{repo}/git/refs`.
    - When the base commit is absent on the downstream remote (upstream advanced after the fork, or the remote is empty): push `<base>` to `refs/heads/<downstream branch>` over Smart HTTP `git-receive-pack` using `Lease::ExpectAbsent`.
-3. Update the repository's `default_branch` to `<downstream branch>` via `PATCH /repos/{owner}/{repo}`.
+3. Whenever the repository's `default_branch` differs from `<downstream branch>` (whether bootstrap just created the branch or is retrying after an earlier failed `PATCH`), update `default_branch` via `PATCH /repos/{owner}/{repo}`.
 
 - **Alternative considered:** Passing `-c hook.branch-name.enabled=false` to `git push`. That hardcodes an operator-specific personal hook name inside a public CLI and still cannot set the repository's default branch.
 - **Alternative considered:** Requiring operators to create `downstream` manually before running `forkctl init`. That splits bootstrap across two tools and loses single-command idempotence.

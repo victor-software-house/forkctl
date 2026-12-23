@@ -75,6 +75,8 @@ queue:
       - forkctl publish --propose pushes with exact lease over Smart HTTP and manages draft PRs natively with zero gh binary calls.
       - Missing GitHub auth fails closed with a pre-filled token setup URL and supports an optional token command.
     plan: openspec/changes/native-github-push/proposal.md
+    notes:
+      - Depends on ctl-core CTC-096 releasing ctl-github.
 horizon:
   - id: FRK-009
     title: Install StGit without compiling it

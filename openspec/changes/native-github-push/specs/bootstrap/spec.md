@@ -33,13 +33,19 @@ When the branch exists, bootstrap SHALL not push.
 
 ### Requirement: Bootstrap sets the default branch on GitHub
 
-After creating a missing downstream branch on a GitHub remote, bootstrap `init` SHALL set the repository's `default_branch` to `<downstream branch>` via `PATCH /repos/{owner}/{repo}`.
-Passing `--no-set-default-branch` or setting `FORKCTL_NO_SET_DEFAULT_BRANCH=1` SHALL skip that update.
+When the downstream remote is on `github.com` (or an explicitly configured GitHub Enterprise host) and its `default_branch` differs from `<downstream branch>`, bootstrap `init` SHALL set `default_branch` to `<downstream branch>` via `PATCH /repos/{owner}/{repo}`.
+`--no-set-default-branch` or `FORKCTL_NO_SET_DEFAULT_BRANCH=1` SHALL skip it.
 
 #### Scenario: Default branch updated after creating downstream
 
 - **WHEN** bootstrap `init` creates `refs/heads/downstream` on `github.com/example/fork` without `--no-set-default-branch`
 - **THEN** `PATCH /repos/example/fork` sets `default_branch` to `"downstream"`
+
+#### Scenario: Re-running bootstrap after a failed default-branch update
+
+- **WHEN** an earlier bootstrap created `refs/heads/downstream` on `github.com/example/fork` but `PATCH /repos/example/fork` failed, and the operator reruns bootstrap `init` with a token that has permission
+- **THEN** bootstrap skips branch creation because `refs/heads/downstream` exists
+- **AND** `PATCH /repos/example/fork` updates `default_branch` to `"downstream"`
 
 #### Scenario: Opting out for a parallel worktree branch
 
