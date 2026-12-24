@@ -260,6 +260,7 @@ fn patch_disable_and_enable_conflicts_continue_from_typed_journal() {
     assert!(!disable.status.success());
     fixture.write_file("shared.txt", "upper\n");
     git_ok(&fixture.repo, ["add", "shared.txt"]);
+    stg_ok_dynamic(&fixture.repo, &["refresh"]);
     fixture.forkctl_ok(&["operation", "continue"]);
     fixture.forkctl_ok(&["publish"]);
 
@@ -267,7 +268,9 @@ fn patch_disable_and_enable_conflicts_continue_from_typed_journal() {
     assert!(!enable.status.success());
     fixture.write_file("shared.txt", "upper\n");
     git_ok(&fixture.repo, ["add", "shared.txt"]);
+    stg_ok_dynamic(&fixture.repo, &["refresh"]);
     fixture.forkctl_ok(&["operation", "continue"]);
+    fixture.forkctl_ok(&["publish"]);
     fixture.forkctl_ok(&["check"]);
 }
 

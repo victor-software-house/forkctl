@@ -250,10 +250,12 @@ fn patch_remove_left_dirty_by_a_hook_names_its_recovery() {
     let output: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(output["error"]["code"], "dirty_worktree");
     let pretty_status = fixture.forkctl_ok(&["operation", "status"]);
-    assert!(!pretty_status.is_empty());
     let status = fixture.forkctl_ok(&["--format", "json", "operation", "status"]);
     let status: serde_json::Value = serde_json::from_str(&status).unwrap();
     let operation = &status["result"]["operation"];
+    let operation_id = operation["id"].as_str().unwrap();
+    let normalized = pretty_status.replace(operation_id, "<operation-id>");
+    insta::assert_snapshot!("active_operation_status_pretty", normalized);
     assert_eq!(operation["phase"], "ready_to_publish");
     assert_eq!(
         operation["next_actions"],
