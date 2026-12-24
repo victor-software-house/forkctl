@@ -1,13 +1,12 @@
 pub(crate) mod skill;
 
 use std::path::PathBuf;
-use std::result;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, ensure};
 use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
 use ctl_core::{DryRunArgs, EnvPrefix, FormatName, OutputArgs};
 
-use crate::completion::CandidateType;
+use crate::completion::CompletionSubject;
 use crate::manifest::{Check, CheckStage, PatchLayer, PublishMode, RequiredText, Trailer};
 use crate::protocol::{
     ApiRequest, CaptureSource, CheckArgs, CheckEdit, CheckScope, ContractEditArgs, EmptyArgs,
@@ -79,7 +78,7 @@ pub(crate) enum Command {
     #[command(hide = true, name = "__candidates")]
     Candidates {
         #[arg(value_enum, value_name = "TYPE")]
-        candidate_type: CandidateType,
+        subject: CompletionSubject,
     },
 }
 
@@ -241,7 +240,7 @@ pub(crate) struct PatchCreateCliArgs {
     pub checks: Vec<Check>,
     /// Restrict a declared check as NAME=GLOB, defaulting to the patch scope;
     /// repeatable.
-    #[arg(short = 'g', long = "check-glob", help_heading = "Checks", value_parser = parse_named_value)]
+    #[arg(short = 'g', long = "check-glob", help_heading = "Checks", value_parser = parse_check_glob)]
     pub check_globs: Vec<(String, String)>,
     /// Tree a declared check observes as NAME=stack|patch: the applied stack
     /// (the default) or its own patch commit; repeatable.
@@ -308,7 +307,7 @@ pub(crate) struct PatchEditCliArgs {
     pub checks: Vec<Check>,
     /// Restrict a declared check as NAME=GLOB, defaulting to the patch scope;
     /// repeatable.
-    #[arg(short = 'g', long = "check-glob", help_heading = "Checks", value_parser = parse_named_value)]
+    #[arg(short = 'g', long = "check-glob", help_heading = "Checks", value_parser = parse_check_glob)]
     pub check_globs: Vec<(String, String)>,
     /// Tree a declared check observes as NAME=stack|patch: the applied stack
     /// (the default) or its own patch commit; repeatable.
@@ -466,11 +465,11 @@ pub(crate) enum CliAction {
     ApiSchema(SchemaDocument),
     ApiCall,
     Completion(CompletionShell),
-    Candidates(CandidateType),
+    Candidates(CompletionSubject),
 }
 
 impl Cli {
-    pub(crate) fn into_action(self) -> Result<CliAction> {
+    pub(crate) fn into_action(self) -> anyhow::Result<CliAction> {
         let command = self.command.context("a command is required")?;
         let action = match command {
             Command::Init(args) => CliAction::Request {
@@ -492,7 +491,7 @@ impl Cli {
                     github_host: args.github.github_host,
                     no_set_default_branch: args.no_set_default_branch,
                 })),
-                mode: mode(args.execution.dry_run),
+                mode: mode(&args.execution),
             },
             Command::Status => request(ApiRequest::Status(EmptyArgs::default())),
             Command::Check(args) => request(ApiRequest::Check(CheckArgs {
@@ -502,7 +501,7 @@ impl Cli {
             Command::Patch { command } => patch_action(command)?,
             Command::Rebase(args) => CliAction::Request {
                 request: Box::new(ApiRequest::Rebase(RebaseArgs { onto: args.onto })),
-                mode: mode(args.execution.dry_run),
+                mode: mode(&args.execution),
             },
             Command::Contract { command } => match command {
                 ContractCommand::Edit(args) => CliAction::Request {
@@ -512,12 +511,12 @@ impl Cli {
                         required_text: args.required_text,
                         publish_mode: args.publish_mode,
                     })),
-                    mode: mode(args.execution.dry_run),
+                    mode: mode(&args.execution),
                 },
             },
             Command::Upgrade(args) => CliAction::Request {
                 request: Box::new(ApiRequest::Upgrade(EmptyArgs::default())),
-                mode: mode(args.dry_run),
+                mode: mode(&args),
             },
             Command::Publish(args) => {
                 let publish_mode = if args.rewrite {
@@ -538,7 +537,7 @@ impl Cli {
                         github_token_cmd: args.github.github_token_cmd,
                         github_host: args.github.github_host,
                     })),
-                    mode: mode(args.execution.dry_run),
+                    mode: mode(&args.execution),
                 }
             }
             Command::Operation { command } => operation_action(command),
@@ -547,7 +546,7 @@ impl Cli {
                 ApiCommand::Schema { document } => CliAction::ApiSchema(document),
                 ApiCommand::Call => CliAction::ApiCall,
             },
-            Command::Candidates { candidate_type } => CliAction::Candidates(candidate_type),
+            Command::Candidates { subject } => CliAction::Candidates(subject),
         };
         ensure!(
             !(self.output.quiet && self.output.view().format() == FormatName::JSON),
@@ -557,7 +556,7 @@ impl Cli {
     }
 }
 
-fn patch_edit_action(args: PatchEditCliArgs) -> Result<CliAction> {
+fn patch_edit_action(args: PatchEditCliArgs) -> anyhow::Result<CliAction> {
     Ok({
         let declared = declared_checks(args.checks, args.check_globs, args.check_stages)?;
         ensure!(
@@ -607,12 +606,12 @@ fn patch_edit_action(args: PatchEditCliArgs) -> Result<CliAction> {
                 scope,
                 checks,
             })),
-            mode: mode(args.execution.dry_run),
+            mode: mode(&args.execution),
         }
     })
 }
 
-fn patch_action(command: PatchCommand) -> Result<CliAction> {
+fn patch_action(command: PatchCommand) -> anyhow::Result<CliAction> {
     Ok(match command {
         PatchCommand::List => request(ApiRequest::PatchList(EmptyArgs::default())),
         PatchCommand::Show { name } => request(ApiRequest::PatchShow(PatchTarget { patch: name })),
@@ -627,11 +626,11 @@ fn patch_action(command: PatchCommand) -> Result<CliAction> {
                 scope: args.scope,
                 checks: declared_checks(args.checks, args.check_globs, args.check_stages)?,
             })),
-            mode: mode(args.execution.dry_run),
+            mode: mode(&args.execution),
         },
         PatchCommand::Select { name, execution } => CliAction::Request {
             request: Box::new(ApiRequest::PatchSelect(PatchName { patch: name })),
-            mode: mode(execution.dry_run),
+            mode: mode(&execution),
         },
         PatchCommand::Edit(args) => patch_edit_action(args)?,
         PatchCommand::Refresh(args) => {
@@ -650,30 +649,30 @@ fn patch_action(command: PatchCommand) -> Result<CliAction> {
                     capture,
                     rewrite_below: args.rewrite_below,
                 })),
-                mode: mode(args.execution.dry_run),
+                mode: mode(&args.execution),
             }
         }
         PatchCommand::Finish { name, execution } => CliAction::Request {
             request: Box::new(ApiRequest::PatchFinish(PatchTarget { patch: name })),
-            mode: mode(execution.dry_run),
+            mode: mode(&execution),
         },
         PatchCommand::Remove(args) => CliAction::Request {
             request: Box::new(ApiRequest::PatchRemove(PatchTransitionArgs {
                 patch: args.name,
                 reason: args.reason,
             })),
-            mode: mode(args.execution.dry_run),
+            mode: mode(&args.execution),
         },
         PatchCommand::Disable(args) => CliAction::Request {
             request: Box::new(ApiRequest::PatchDisable(PatchTransitionArgs {
                 patch: args.name,
                 reason: args.reason,
             })),
-            mode: mode(args.execution.dry_run),
+            mode: mode(&args.execution),
         },
         PatchCommand::Enable { name, execution } => CliAction::Request {
             request: Box::new(ApiRequest::PatchEnable(PatchName { patch: name })),
-            mode: mode(execution.dry_run),
+            mode: mode(&execution),
         },
     })
 }
@@ -683,13 +682,13 @@ fn operation_action(command: OperationCommand) -> CliAction {
         OperationCommand::Status => request(ApiRequest::OperationStatus(EmptyArgs::default())),
         OperationCommand::Continue(args) => CliAction::Request {
             request: Box::new(ApiRequest::OperationContinue(EmptyArgs::default())),
-            mode: mode(args.dry_run),
+            mode: mode(&args),
         },
         OperationCommand::Abort { yes, execution } => CliAction::Request {
             request: Box::new(ApiRequest::OperationAbort(OperationAbortArgs {
                 confirmed: yes,
             })),
-            mode: mode(execution.dry_run),
+            mode: mode(&execution),
         },
     }
 }
@@ -701,20 +700,20 @@ fn request(request: ApiRequest) -> CliAction {
     }
 }
 
-fn parse_required_text(value: &str) -> result::Result<RequiredText, String> {
+fn parse_required_text(value: &str) -> Result<RequiredText, String> {
     let (path, contains) = value
         .split_once('=')
-        .ok_or_else(|| "required text must use PATH=TEXT".to_string())?;
+        .ok_or_else(|| "required text must use PATH=TEXT".to_owned())?;
     if path.trim().is_empty() || contains.trim().is_empty() {
         return Err("required text path and text must be non-empty".into());
     }
     Ok(RequiredText {
-        path: path.to_string(),
-        contains: contains.to_string(),
+        path: path.to_owned(),
+        contains: contains.to_owned(),
     })
 }
 
-fn parse_check(value: &str) -> result::Result<Check, String> {
+fn parse_check(value: &str) -> Result<Check, String> {
     let (name, run) = split_named(value, "COMMAND")?;
     Ok(Check {
         name,
@@ -724,21 +723,21 @@ fn parse_check(value: &str) -> result::Result<Check, String> {
     })
 }
 
-fn parse_trailer(value: &str) -> result::Result<Trailer, String> {
+fn parse_trailer(value: &str) -> Result<Trailer, String> {
     match value.split_once('=') {
-        Some((key, value)) if !key.is_empty() && !value.is_empty() => Ok(Trailer {
-            key: key.to_string(),
-            value: value.to_string(),
+        Some((key, text)) if !key.is_empty() && !text.is_empty() => Ok(Trailer {
+            key: key.to_owned(),
+            text: text.to_owned(),
         }),
         _ => Err("expected KEY=VALUE".into()),
     }
 }
 
-fn parse_named_value(value: &str) -> result::Result<(String, String), String> {
+fn parse_check_glob(value: &str) -> Result<(String, String), String> {
     split_named(value, "GLOB")
 }
 
-fn parse_check_stage(value: &str) -> result::Result<(String, CheckStage), String> {
+fn parse_check_stage(value: &str) -> Result<(String, CheckStage), String> {
     let (name, stage) = split_named(value, "stack|patch")?;
     let stage = match stage.as_str() {
         "stack" => CheckStage::Stack,
@@ -748,21 +747,21 @@ fn parse_check_stage(value: &str) -> result::Result<(String, CheckStage), String
     Ok((name, stage))
 }
 
-fn split_named(value: &str, label: &str) -> result::Result<(String, String), String> {
+fn split_named(value: &str, label: &str) -> Result<(String, String), String> {
     let (name, rest) = value
         .split_once('=')
         .ok_or_else(|| format!("expected NAME={label}"))?;
     if name.is_empty() || rest.is_empty() {
         return Err(format!("expected NAME={label}"));
     }
-    Ok((name.to_string(), rest.to_string()))
+    Ok((name.to_owned(), rest.to_owned()))
 }
 
 fn declared_checks(
     mut checks: Vec<Check>,
     globs: Vec<(String, String)>,
     stages: Vec<(String, CheckStage)>,
-) -> Result<Vec<Check>> {
+) -> anyhow::Result<Vec<Check>> {
     for (name, glob) in globs {
         let check = checks
             .iter_mut()
@@ -782,6 +781,6 @@ fn declared_checks(
     Ok(checks)
 }
 
-fn mode(dry_run: bool) -> ExecutionMode {
-    if dry_run { ExecutionMode::Plan } else { ExecutionMode::Execute }
+fn mode(execution: &DryRunArgs) -> ExecutionMode {
+    if execution.dry_run { ExecutionMode::Plan } else { ExecutionMode::Execute }
 }

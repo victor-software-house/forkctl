@@ -1,0 +1,5 @@
+---
+source: tests/it/lifecycle_propose.rs
+assertion_line: 260
+---
+proposal branch forkctl/proposal/main was pushed, but its pull request was not updated: GitHub API `pulls_create` failed with HTTP 404: {"message":"Not Found"}

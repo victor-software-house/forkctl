@@ -1,0 +1,93 @@
+---
+source: tests/it/surface.rs
+assertion_line: 111
+expression: __ctl_rendered
+---
+Usage: forkctl publish [OPTIONS]
+
+Publish the managed branch using the repository default, or an explicit mode
+
+Mode
+┌──┬───────────────┬──────────────────────────┬────────────────────────────────┐
+│  ┆ --rewrite     ┆                          ┆ Exact-lease rewrite. Overrides │
+│  ┆               ┆                          ┆ the repository default [env:   │
+│  ┆               ┆                          ┆ FORKCTL_REWRITE]               │
+│  ┆ --append      ┆                          ┆ Keep the previous tip as an    │
+│  ┆               ┆                          ┆ ancestor and fast-forward      │
+│  ┆               ┆                          ┆ [env: FORKCTL_APPEND]          │
+│  ┆ --propose     ┆                          ┆ Push a leased net-tree         │
+│  ┆               ┆                          ┆ proposal branch and open or    │
+│  ┆               ┆                          ┆ update its draft PR via the    │
+│  ┆               ┆                          ┆ GitHub API [env:               │
+│  ┆               ┆                          ┆ FORKCTL_PROPOSE]               │
+│  ┆ --promote     ┆                          ┆ Promote an exact proposal to   │
+│  ┆               ┆                          ┆ the downstream branch [env:    │
+│  ┆               ┆                          ┆ FORKCTL_PROMOTE]               │
+│  ┆ --proposal    ┆ PROPOSAL                 ┆ Proposal branch, tag, or URL   │
+│  ┆               ┆                          ┆ used by --promote [env:        │
+│  ┆               ┆                          ┆ FORKCTL_PROPOSAL]              │
+│  ┆ --set-default ┆ [rewrite|append|propose] ┆ Persist this mode as the       │
+│  ┆               ┆                          ┆ repository default, then       │
+│  ┆               ┆                          ┆ publish unless --set-default   │
+│  ┆               ┆                          ┆ is the only action [env:       │
+│  ┆               ┆                          ┆ FORKCTL_SET_DEFAULT]           │
+└──┴───────────────┴──────────────────────────┴────────────────────────────────┘
+
+GitHub
+┌──┬────────────────────┬──────────────────┬───────────────────────────────────┐
+│  ┆ --github-token-cmd ┆ GITHUB_TOKEN_CMD ┆ Command whose trimmed first line  │
+│  ┆                    ┆                  ┆ of stdout supplies a GitHub token │
+│  ┆                    ┆                  ┆ when `GITHUB_TOKEN` and           │
+│  ┆                    ┆                  ┆ `GH_TOKEN` are unset [env:        │
+│  ┆                    ┆                  ┆ FORKCTL_GITHUB_TOKEN_CMD]         │
+│  ┆ --github-host      ┆ GITHUB_HOST      ┆ Additional allowed GitHub         │
+│  ┆                    ┆                  ┆ Enterprise hostname [env:         │
+│  ┆                    ┆                  ┆ FORKCTL_GITHUB_HOST]              │
+└──┴────────────────────┴──────────────────┴───────────────────────────────────┘
+
+Execution
+┌────┬───────────┬──┬──────────────────────────────────────────────────┐
+│ -n ┆ --dry-run ┆  ┆ Validate and print the plan. Write nothing [env: │
+│    ┆           ┆  ┆ FORKCTL_DRY_RUN]                                 │
+└────┴───────────┴──┴──────────────────────────────────────────────────┘
+
+Output
+┌────┬────────────┬────────────────────────────────┬───────────────────────────┐
+│ -m ┆ --manifest ┆ MANIFEST                       ┆ Manifest path; defaults   │
+│    ┆            ┆                                ┆ to `patches/fork.yaml`    │
+│    ┆            ┆                                ┆ [env: FORKCTL_MANIFEST]   │
+│ -f ┆ --format   ┆ [pretty|json|tsv|csv|markdown] ┆ Output representation     │
+│    ┆            ┆                                ┆ [env: FORKCTL_FORMAT]     │
+│ -c ┆ --color    ┆ [auto|always|never]            ┆ Pretty-output colour      │
+│    ┆            ┆                                ┆ policy. JSON never        │
+│    ┆            ┆                                ┆ contains ANSI [default:   │
+│    ┆            ┆                                ┆ auto] [env:               │
+│    ┆            ┆                                ┆ FORKCTL_COLOR]            │
+│    ┆ --no-color ┆                                ┆ Force colourless pretty   │
+│    ┆            ┆                                ┆ output. Wins over         │
+│    ┆            ┆                                ┆ `--color`                 │
+│ -q ┆ --quiet    ┆                                ┆ Suppress successful       │
+│    ┆            ┆                                ┆ pretty output [env:       │
+│    ┆            ┆                                ┆ FORKCTL_QUIET]            │
+│    ┆ --stream   ┆                                ┆ Write each record when    │
+│    ┆            ┆                                ┆ the command produces it   │
+│    ┆            ┆                                ┆ [env: FORKCTL_STREAM]     │
+│    ┆ --json     ┆                                ┆ Shorthand for `--format   │
+│    ┆            ┆                                ┆ json` [env: FORKCTL_JSON] │
+└────┴────────────┴────────────────────────────────┴───────────────────────────┘
+
+Input
+┌──┬────────────────┬────────────────────────┬─────────────────────────────────┐
+│  ┆ --input        ┆ FILE                   ┆ Fill this command's arguments   │
+│  ┆                ┆                        ┆ from a document; `-` reads      │
+│  ┆                ┆                        ┆ stdin [env: FORKCTL_INPUT]      │
+│  ┆ --input-format ┆ [toml|yaml|jsonc|json] ┆ The document's format, which    │
+│  ┆                ┆                        ┆ stdin needs; a file's extension │
+│  ┆                ┆                        ┆ names it otherwise [env:        │
+│  ┆                ┆                        ┆ FORKCTL_INPUT_FORMAT]           │
+└──┴────────────────┴────────────────────────┴─────────────────────────────────┘
+
+Help
+┌────┬────────┬──┬──────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see a summary with '-h') │
+└────┴────────┴──┴──────────────────────────────────────┘

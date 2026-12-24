@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
+use super::check::ActivePatchRule;
 use super::{App, write_atomic};
 use crate::error::{AppError, AppResult as Result, DomainError, InternalResultExt as _};
 use crate::manifest::SCHEMA;
@@ -85,7 +86,12 @@ impl App {
         }
 
         let generated = self.write_upgrade(active.as_deref())?;
-        let check = self.check_repository(self.read_active()?.is_some())?;
+        let active_patch = if self.read_active()?.is_some() {
+            ActivePatchRule::Allow
+        } else {
+            ActivePatchRule::Forbid
+        };
+        let check = self.check_repository(active_patch)?;
         Ok(CommandResult::Upgrade(UpgradeResult {
             from_schema: EARLIER_SCHEMA,
             to_schema: SCHEMA,

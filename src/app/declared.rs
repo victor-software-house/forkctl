@@ -88,7 +88,7 @@ impl App {
         let files = capture(&root, "git", ["ls-files", "--cached"])?
             .lines()
             .filter(|line| !line.is_empty())
-            .map(str::to_string)
+            .map(str::to_owned)
             .collect();
         Ok(CheckLayer {
             _directory: directory,
@@ -127,14 +127,16 @@ fn run_check(
     if output.status.success() {
         return Ok(None);
     }
-    let mut diagnostics = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let mut diagnostics = String::from_utf8_lossy(&output.stderr).trim().to_owned();
     if diagnostics.is_empty() {
-        diagnostics = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .clone_into(&mut diagnostics);
     }
     let status = output
         .status
         .code()
-        .map_or_else(|| "signal".to_string(), |code| code.to_string());
+        .map_or_else(|| "signal".to_owned(), |code| code.to_string());
     Ok(Some(CheckFinding {
         code: "check_command_failed".into(),
         subject: format!("{}: {}", patch.name, check.name),

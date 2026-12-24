@@ -38,18 +38,20 @@ use std::{env, io};
 use anyhow::{Context, Result};
 use app::App;
 use clap::CommandFactory;
-use cli::{Cli, CliAction, CompletionShell, skill};
+use clap_complete::CompleteEnv;
+use cli::{Cli, CliAction, Command, CompletionShell, skill};
 use ctl_core::{App as Chassis, ColorMode, FormatName, View, format};
-use error::{AppError, AppResult};
+use error::{AppError, AppResult, DomainError};
 #[cfg(target_env = "musl")]
 use mimalloc::MiMalloc;
-use presentation::Report;
+use presentation::{ErrorStream, Report};
+use process::OperatorOutput;
 use protocol::{
     ApiError, ApiErrorCode, ApiInvocation, ApiRequest, ApiResponse, CommandResult, ErrorDetails,
     ExecutionMode, Outcome, PROTOCOL_VERSION,
 };
-use usage::complete;
-use usage::complete::CompleteOptions;
+use usage::Spec;
+use usage::complete::{CompleteOptions, complete};
 
 const DEFAULT_MANIFEST: &str = "patches/fork.yaml";
 
@@ -58,14 +60,13 @@ const DEFAULT_MANIFEST: &str = "patches/fork.yaml";
 static GLOBAL: MiMalloc = MiMalloc;
 
 fn chassis() -> Chassis<Cli> {
-    skill::configure_meta(
-        Chassis::<Cli>::new("forkctl")
-            .mounted_as("fork")
-            .skill(skill::doc())
-            .usage_spec(|command, bin| usage_spec(&command, bin))
-            .before_parse(complete_from_environment)
-            .view(select_view),
-    )
+    Chassis::<Cli>::new("forkctl")
+        .mounted_as("fork")
+        .command_metas(skill::command_meta())
+        .skill(skill::doc())
+        .usage_spec(|command, bin| usage_spec(&command, bin))
+        .before_parse(complete_from_environment)
+        .view(select_view)
 }
 
 fn main() -> ExitCode {
@@ -74,7 +75,7 @@ fn main() -> ExitCode {
 
 fn complete_from_environment(args: &[OsString]) -> Option<ExitCode> {
     let current_dir = env::current_dir().ok();
-    match clap_complete::CompleteEnv::with_factory(Cli::command)
+    match CompleteEnv::with_factory(Cli::command)
         .try_complete(args.iter().cloned(), current_dir.as_deref())
     {
         Ok(true) => Some(ExitCode::SUCCESS),
@@ -89,8 +90,8 @@ fn complete_from_environment(args: &[OsString]) -> Option<ExitCode> {
 
 fn select_view(cli: &Cli) -> View {
     match &cli.command {
-        Some(cli::Command::Api { .. }) => View::new(&format::JSON, ColorMode::Never),
-        Some(cli::Command::Completion { .. } | cli::Command::Candidates { .. }) => {
+        Some(Command::Api { command: _ }) => View::new(&format::JSON, ColorMode::Never),
+        Some(Command::Completion { shell: _ } | Command::Candidates { subject: _ }) => {
             View::new(&format::PRETTY, ColorMode::Never)
         }
         _ => cli.output.view(),
@@ -101,41 +102,59 @@ fn execute_cli(cli: Cli) -> Result<Report> {
     let manifest = cli.manifest.as_ref().map(|path| path.display().to_string());
     let written = select_view(&cli).format();
     let pretty = written == FormatName::PRETTY;
-    let json = written == FormatName::JSON;
+    let error_stream = if written == FormatName::JSON {
+        ErrorStream::Stdout
+    } else {
+        ErrorStream::Stderr
+    };
     let quiet = cli.output.quiet;
     let action = cli.into_action();
     Ok(match action {
         Ok(CliAction::ApiSchema(document)) => Report::json(protocol::schema_document(document)?),
-        Ok(CliAction::ApiCall) => Report::response(run_api_call(manifest.as_deref()), None, json),
+        Ok(CliAction::ApiCall) => {
+            Report::response(run_api_call(manifest.as_deref()), None, error_stream)
+        }
         Ok(CliAction::Completion(shell)) => Report::text(completion_text(shell)?),
-        Ok(CliAction::Candidates(candidate_type)) => {
-            Report::text(completion::candidate_lines(candidate_type).join("\n"))
+        Ok(CliAction::Candidates(subject)) => {
+            Report::text(completion::candidate_lines(subject).join("\n"))
         }
         Ok(CliAction::Request { request, mode }) => {
-            if pretty {
-                process::set_stream_operator_output(true);
-            }
+            process::set_stream_operator_output(if pretty {
+                OperatorOutput::Streamed
+            } else {
+                OperatorOutput::Buffered
+            });
             let command = request.command();
             let response = execute(manifest.as_deref(), *request, mode).map_or_else(
                 |error| ApiResponse::error(command, mode, api_error(&error)),
                 |outcome| ApiResponse::success(command, mode, outcome),
             );
-            let update_notice = matches!(response, ApiResponse::Success { .. })
-                .then(|| (pretty && !quiet).then(update::available_notice).flatten())
-                .flatten();
-            Report::response(response, update_notice, json)
+            let update_notice = matches!(
+                response,
+                ApiResponse::Success {
+                    protocol_version: _,
+                    command: _,
+                    mode: _,
+                    operation_id: _,
+                    result: _,
+                    notices: _,
+                }
+            )
+            .then(|| (pretty && !quiet).then(update::available_notice).flatten())
+            .flatten();
+            Report::response(response, update_notice, error_stream)
         }
         Err(error) => Report::response(
             ApiResponse::error("cli", ExecutionMode::Execute, request_error(&error)),
             None,
-            json,
+            error_stream,
         ),
     })
 }
 
 fn execute(manifest: Option<&str>, request: ApiRequest, mode: ExecutionMode) -> AppResult<Outcome> {
     if request.is_read_only() && mode == ExecutionMode::Plan {
-        return Err(error::DomainError::invalid_request(format!(
+        return Err(DomainError::invalid_request(format!(
             "read-only command {} does not support plan mode",
             request.command()
         ))
@@ -170,7 +189,7 @@ fn execute(manifest: Option<&str>, request: ApiRequest, mode: ExecutionMode) -> 
             CommandResult::OperationStatus(Box::new(app.operation_status()?))
         }
         ApiRequest::OperationContinue(_) => app.operation_continue(mode)?,
-        ApiRequest::OperationAbort(args) => app.operation_abort(args.confirmed, mode)?,
+        ApiRequest::OperationAbort(args) => app.operation_abort(&args, mode)?,
     };
     let operation_id = app.read_operation()?.map(|operation| operation.id);
     Ok(Outcome::new(result).with_optional_operation(operation_id))
@@ -216,12 +235,12 @@ fn usage_spec(command: &clap::Command, bin: &str) -> String {
     usage_document(command, bin).to_string()
 }
 
-fn usage_document(command: &clap::Command, bin: &str) -> usage::Spec {
-    let mut spec = usage::Spec::from(command);
-    spec.name = bin.to_string();
-    spec.bin = bin.to_string();
+fn usage_document(command: &clap::Command, bin: &str) -> Spec {
+    let mut spec = Spec::from(command);
+    bin.clone_into(&mut spec.name);
+    bin.clone_into(&mut spec.bin);
     let candidate_command = if bin == "forkctl" {
-        "forkctl".to_string()
+        "forkctl".to_owned()
     } else {
         format!("mise run --quiet {bin} --")
     };
@@ -229,7 +248,7 @@ fn usage_document(command: &clap::Command, bin: &str) -> usage::Spec {
     spec
 }
 
-fn add_usage_completions(spec: &mut usage::Spec, candidate_command: &str) {
+fn add_usage_completions(spec: &mut Spec, candidate_command: &str) {
     use usage::SpecComplete;
     let entries: &[(&[&str], &str, &str)] = &[
         (&["check"], "patch", "patch"),
@@ -243,7 +262,7 @@ fn add_usage_completions(spec: &mut usage::Spec, candidate_command: &str) {
         (&["init"], "upstream_remote", "remote"),
         (&["init"], "downstream_remote", "remote"),
     ];
-    for (path, name, candidate_type) in entries {
+    for (path, name, subject) in entries {
         let mut command = &mut spec.cmd;
         for segment in *path {
             let Some(next) = command.subcommands.get_mut(*segment) else {
@@ -252,9 +271,9 @@ fn add_usage_completions(spec: &mut usage::Spec, candidate_command: &str) {
             command = next;
         }
         command.complete.insert(
-            (*name).to_string(),
+            (*name).to_owned(),
             SpecComplete::new(*name)
-                .run(format!("{candidate_command} __candidates {candidate_type}"))
+                .run(format!("{candidate_command} __candidates {subject}"))
                 .descriptions(true),
         );
     }
@@ -275,11 +294,11 @@ fn completion_text(shell: CompletionShell) -> Result<String> {
             Fish.write_registration("COMPLETE", "forkctl", "forkctl", "forkctl", &mut output)?;
         }
         CompletionShell::Nu => {
-            return complete::complete(&CompleteOptions {
-                usage_bin: "usage".to_string(),
-                shell: "nu".to_string(),
-                bin: "forkctl".to_string(),
-                cache_key: Some(env!("CARGO_PKG_VERSION").to_string()),
+            return complete(&CompleteOptions {
+                usage_bin: "usage".to_owned(),
+                shell: "nu".to_owned(),
+                bin: "forkctl".to_owned(),
+                cache_key: Some(env!("CARGO_PKG_VERSION").to_owned()),
                 spec: Some(usage_document(&Cli::command(), "forkctl")),
                 usage_cmd: None,
                 source_file: None,

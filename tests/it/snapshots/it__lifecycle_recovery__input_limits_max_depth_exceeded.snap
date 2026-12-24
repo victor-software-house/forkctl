@@ -1,0 +1,5 @@
+---
+source: tests/it/lifecycle_recovery.rs
+assertion_line: 551
+---
+<repository>/patches/fork.yaml:14:5: exceeds max_depth (2); raise limits.max_depth in .config/input.yaml

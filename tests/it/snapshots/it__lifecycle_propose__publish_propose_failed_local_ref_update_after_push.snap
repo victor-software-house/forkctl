@@ -1,0 +1,5 @@
+---
+source: tests/it/lifecycle_propose.rs
+assertion_line: 553
+---
+proposal branch forkctl/proposal/main was pushed, but its pull request was not updated: git update-ref refs/heads/forkctl/proposal/main <sha>: simulated-update-ref-failure

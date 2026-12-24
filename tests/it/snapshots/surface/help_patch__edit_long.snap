@@ -1,0 +1,108 @@
+---
+source: tests/it/surface.rs
+assertion_line: 111
+expression: __ctl_rendered
+---
+Usage: forkctl patch edit [OPTIONS] [NAME]
+
+Edit metadata or ownership scope
+
+Arguments
+┌──┬──────┬──┬──────────────────────────────────────────┐
+│  ┆ NAME ┆  ┆ Patch name; defaults to the active patch │
+└──┴──────┴──┴──────────────────────────────────────────┘
+
+Patch metadata
+┌────┬───────────────────┬──────────────────┬──────────────────────────────────┐
+│ -l ┆ --layer           ┆ [source|tooling] ┆ Replacement patch layer [env:    │
+│    ┆                   ┆                  ┆ FORKCTL_LAYER]                   │
+│ -p ┆ --purpose         ┆ PURPOSE          ┆ Replacement downstream purpose   │
+│    ┆                   ┆                  ┆ [env: FORKCTL_PURPOSE]           │
+│ -u ┆ --upstream-status ┆ UPSTREAM_STATUS  ┆ Replacement upstream disposition │
+│    ┆                   ┆                  ┆ [env: FORKCTL_UPSTREAM_STATUS]   │
+│ -d ┆ --drop-when       ┆ DROP_WHEN        ┆ Objective condition for removing │
+│    ┆                   ┆                  ┆ this patch [env:                 │
+│    ┆                   ┆                  ┆ FORKCTL_DROP_WHEN]               │
+│    ┆ --trailer         ┆ TRAILERS         ┆ Replace the complete trailer     │
+│    ┆                   ┆                  ┆ list with KEY=VALUE trailers,    │
+│    ┆                   ┆                  ┆ such as `Co-authored-by=Name     │
+│    ┆                   ┆                  ┆ <email>`; repeatable, kept in    │
+│    ┆                   ┆                  ┆ order [env: FORKCTL_TRAILER]     │
+│    ┆ --clear-trailers  ┆                  ┆ Remove every extra commit        │
+│    ┆                   ┆                  ┆ trailer [env:                    │
+│    ┆                   ┆                  ┆ FORKCTL_CLEAR_TRAILERS]          │
+└────┴───────────────────┴──────────────────┴──────────────────────────────────┘
+
+Ownership
+┌────┬────────────────┬──────────────┬────────────────────────────────────────┐
+│ -s ┆ --set-scope    ┆ SET_SCOPE    ┆ Replace complete ownership scope;      │
+│    ┆                ┆              ┆ repeatable [env: FORKCTL_SET_SCOPE]    │
+│ -a ┆ --add-scope    ┆ ADD_SCOPE    ┆ Add ownership globs; repeatable [env:  │
+│    ┆                ┆              ┆ FORKCTL_ADD_SCOPE]                     │
+│ -r ┆ --remove-scope ┆ REMOVE_SCOPE ┆ Remove exact ownership globs;          │
+│    ┆                ┆              ┆ repeatable [env: FORKCTL_REMOVE_SCOPE] │
+└────┴────────────────┴──────────────┴────────────────────────────────────────┘
+
+Checks
+┌────┬────────────────┬──────────────┬─────────────────────────────────────────┐
+│    ┆ --clear-checks ┆              ┆ Replace the complete check set before   │
+│    ┆                ┆              ┆ adding supplied checks [env:            │
+│    ┆                ┆              ┆ FORKCTL_CLEAR_CHECKS]                   │
+│ -C ┆ --check        ┆ CHECKS       ┆ Declared check as NAME=COMMAND, where   │
+│    ┆                ┆              ┆ {files} expands to the checked files;   │
+│    ┆                ┆              ┆ repeatable [env: FORKCTL_CHECK]         │
+│ -g ┆ --check-glob   ┆ CHECK_GLOBS  ┆ Restrict a declared check as NAME=GLOB, │
+│    ┆                ┆              ┆ defaulting to the patch scope;          │
+│    ┆                ┆              ┆ repeatable [env: FORKCTL_CHECK_GLOB]    │
+│    ┆ --check-at     ┆ CHECK_STAGES ┆ Tree a declared check observes as       │
+│    ┆                ┆              ┆ NAME=stack|patch: the applied stack     │
+│    ┆                ┆              ┆ (the default) or its own patch commit;  │
+│    ┆                ┆              ┆ repeatable [env: FORKCTL_CHECK_AT]      │
+└────┴────────────────┴──────────────┴─────────────────────────────────────────┘
+
+Execution
+┌────┬───────────┬──┬──────────────────────────────────────────────────┐
+│ -n ┆ --dry-run ┆  ┆ Validate and print the plan. Write nothing [env: │
+│    ┆           ┆  ┆ FORKCTL_DRY_RUN]                                 │
+└────┴───────────┴──┴──────────────────────────────────────────────────┘
+
+Output
+┌────┬────────────┬────────────────────────────────┬───────────────────────────┐
+│ -m ┆ --manifest ┆ MANIFEST                       ┆ Manifest path; defaults   │
+│    ┆            ┆                                ┆ to `patches/fork.yaml`    │
+│    ┆            ┆                                ┆ [env: FORKCTL_MANIFEST]   │
+│ -f ┆ --format   ┆ [pretty|json|tsv|csv|markdown] ┆ Output representation     │
+│    ┆            ┆                                ┆ [env: FORKCTL_FORMAT]     │
+│ -c ┆ --color    ┆ [auto|always|never]            ┆ Pretty-output colour      │
+│    ┆            ┆                                ┆ policy. JSON never        │
+│    ┆            ┆                                ┆ contains ANSI [default:   │
+│    ┆            ┆                                ┆ auto] [env:               │
+│    ┆            ┆                                ┆ FORKCTL_COLOR]            │
+│    ┆ --no-color ┆                                ┆ Force colourless pretty   │
+│    ┆            ┆                                ┆ output. Wins over         │
+│    ┆            ┆                                ┆ `--color`                 │
+│ -q ┆ --quiet    ┆                                ┆ Suppress successful       │
+│    ┆            ┆                                ┆ pretty output [env:       │
+│    ┆            ┆                                ┆ FORKCTL_QUIET]            │
+│    ┆ --stream   ┆                                ┆ Write each record when    │
+│    ┆            ┆                                ┆ the command produces it   │
+│    ┆            ┆                                ┆ [env: FORKCTL_STREAM]     │
+│    ┆ --json     ┆                                ┆ Shorthand for `--format   │
+│    ┆            ┆                                ┆ json` [env: FORKCTL_JSON] │
+└────┴────────────┴────────────────────────────────┴───────────────────────────┘
+
+Input
+┌──┬────────────────┬────────────────────────┬─────────────────────────────────┐
+│  ┆ --input        ┆ FILE                   ┆ Fill this command's arguments   │
+│  ┆                ┆                        ┆ from a document; `-` reads      │
+│  ┆                ┆                        ┆ stdin [env: FORKCTL_INPUT]      │
+│  ┆ --input-format ┆ [toml|yaml|jsonc|json] ┆ The document's format, which    │
+│  ┆                ┆                        ┆ stdin needs; a file's extension │
+│  ┆                ┆                        ┆ names it otherwise [env:        │
+│  ┆                ┆                        ┆ FORKCTL_INPUT_FORMAT]           │
+└──┴────────────────┴────────────────────────┴─────────────────────────────────┘
+
+Help
+┌────┬────────┬──┬──────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see a summary with '-h') │
+└────┴────────┴──┴──────────────────────────────────────┘

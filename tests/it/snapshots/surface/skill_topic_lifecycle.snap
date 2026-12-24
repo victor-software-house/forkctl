@@ -1,0 +1,48 @@
+---
+source: tests/it/surface.rs
+assertion_line: 87
+expression: __ctl_rendered
+---
+# forkctl skill: lifecycle
+
+Bootstrap/clone hydration (init), schema upgrades, rebase, atomic publish modes (rewrite/append/propose), and Git hooks
+
+## Bootstrap, clone hydration, and upgrades
+
+- `mise run fork init` hydrates a fresh clone with StGit metadata and exact historical recovery refs.
+- Without a manifest, `init` requires explicit bootstrap arguments and `HEAD` exactly at the selected base (which may be a release tag outside the upstream branch, recording where it meets that branch and checking `--allow-base` before writing).
+- Bootstrap adds untracked files inside the bookkeeping scope (such as `mise.toml`) to the bookkeeping patch, refuses all other dirty changes, creates a missing downstream branch at the base (via GitHub REST or Smart HTTP on GitHub remotes, updating `default_branch` unless `--no-set-default-branch` / `FORKCTL_NO_SET_DEFAULT_BRANCH` is set, or via `git push` on non-GitHub remotes), and configures upstream tracking.
+- Schema 2 manifests name a patch's `layer`, a base target's `type`, and a history entry's `event` (where schema 1 named each `kind`). When `status` reports schema 1, finish or abort any operation with the earlier release, clean the worktree, and run `mise run fork upgrade` (`upgrade -n` previews; no-op on schema 2).
+
+## Rebase and publication
+
+Rebase and publication are deliberately separate:
+
+```sh
+mise run fork rebase --onto refs/heads/main --dry-run
+mise run fork rebase --onto refs/heads/main
+# review status, range-diff report, and repository tests
+mise run fork publish --dry-run
+mise run fork publish
+```
+
+- `rebase --onto REF` requires a clean declared branch, no active patch, no open operation, and a passing `check`. It records immutable recovery evidence and lease, delegates replay to StGit, drops upstream-merged patches, reports `path_changed_patches` when a surviving patch touches fewer paths, and never publishes.
+- Publish only when remote mutation is explicitly requested and the report has been reviewed. `publish` uses `downstream.publish` (shown by `status`, persisted with `init --publish MODE`, `contract edit --publish-mode MODE`, or `publish --set-default MODE`):
+  - `rewrite` (default): atomic exact-lease push of the managed branch plus a recovery tag at the overwritten tip.
+  - `append`: keeps the previous tip as an ancestor and fast-forwards.
+  - `propose`: pushes `forkctl/proposal/<branch>` (net tree vs current tip) over Smart HTTP under an exact lease and opens or updates a draft PR via the GitHub API (`GITHUB_TOKEN`, `GH_TOKEN`, `FORKCTL_GITHUB_TOKEN_CMD`; allow Enterprise hosts with `--github-host` / `FORKCTL_GITHUB_HOST`). Do not merge the proposal PR directly; run `publish --promote` from a clone whose `HEAD` matches the proposal tree (`--proposal` overrides the ref or URL).
+- Publish is one atomic explicit-ref push with an exact lease and zero fallback. If the remote advanced or rejects the push, tag, or policy, stop, keep the operation and evidence, and never retry with `--force`, implicit leases, `+` refspecs, or non-atomic pushes.
+
+## Hook integration
+
+`forkctl` exposes commands rather than owning a hook manager:
+
+- `pre-commit`: `mise run fork check -s`
+- `pre-push`: `mise run fork check -q`
+
+Checks never stage or rewrite. When StGit refresh invokes a `pre-commit` hook that dirties files (such as a regenerated lockfile), the post-commit check fails:
+
+- `patch refresh` or `patch edit` stays in operation phase `checking`: stage the paths the patch owns (for example `mise.lock`), restore or remove unrelated files, and run `mise run fork operation continue` (or `operation abort -y` to discard).
+- `patch remove`, `disable`, `enable`, or `rebase` stays in `ready_to_publish`: restore dirty paths and run `mise run fork publish` (which re-checks) or abort. `patch finish` refuses while any operation is in flight.
+
+[forkctl:skill:lifecycle] end of topic v<VERSION>

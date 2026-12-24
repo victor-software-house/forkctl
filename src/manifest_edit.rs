@@ -3,12 +3,11 @@
 //! every byte the command did not change.
 
 use std::path::Path;
-use std::result;
 
 use serde::Serialize;
-use yamled::{Document, Path as YamlPath, Position};
+use yamled::{Document, Error as YamlError, Path as YamlPath, Position};
 
-use crate::error::{AppError, AppResult as Result, DomainError};
+use crate::error::{AppError, AppResult, DomainError};
 use crate::manifest::{
     BaseTarget, Contracts, DisabledPatch, HistoryEvent, Manifest, Patch, PublishMode,
 };
@@ -93,7 +92,7 @@ pub(crate) fn edit_yaml(
     path: &Path,
     edits: &[ManifestEdit],
     expected: &Manifest,
-) -> Result<String> {
+) -> AppResult<String> {
     let mut before = ManifestFormat::Yaml.parse(source.as_bytes(), path)?;
     let mut document = Document::parse(source).map_err(|error| refused(path, "parse", &error))?;
     for edit in edits {
@@ -122,7 +121,7 @@ fn apply_yaml(
     document: &mut Document,
     before: &Manifest,
     edit: &ManifestEdit,
-) -> result::Result<(), yamled::Error> {
+) -> Result<(), YamlError> {
     let root = YamlPath::root();
     match edit {
         ManifestEdit::SetContracts(contracts) => set_key(document, &root, "contracts", contracts),
@@ -155,10 +154,10 @@ fn apply_yaml(
         }
         ManifestEdit::RemovePatch { name } => {
             let index = patch_index(before, name, &root)?;
-            remove_item(document, &root.key("patches"), index, before.patches.len())
+            remove_entry(document, &root.key("patches"), index, before.patches.len())
         }
         ManifestEdit::PushDisabled(record) => {
-            push_item(document, &root, "disabled_patches", record)
+            append_entry(document, &root, "disabled_patches", record)
         }
         ManifestEdit::RemoveDisabled { name } => {
             let sequence = root.key("disabled_patches");
@@ -166,12 +165,12 @@ fn apply_yaml(
                 .disabled_patches
                 .iter()
                 .position(|candidate| &candidate.patch.name == name)
-                .ok_or_else(|| yamled::Error::NoNode {
+                .ok_or_else(|| YamlError::NoNode {
                     path: sequence.clone(),
                 })?;
-            remove_item(document, &sequence, index, before.disabled_patches.len())
+            remove_entry(document, &sequence, index, before.disabled_patches.len())
         }
-        ManifestEdit::PushHistory(event) => push_item(document, &root, "history", event),
+        ManifestEdit::PushHistory(event) => append_entry(document, &root, "history", event),
     }
 }
 
@@ -181,7 +180,7 @@ fn set_key<T: Serialize>(
     root: &YamlPath,
     key: &str,
     value: &T,
-) -> result::Result<(), yamled::Error> {
+) -> Result<(), YamlError> {
     let path = root.clone().key(key);
     if document.node(&path).is_some() {
         document.replace(&path, value)
@@ -191,12 +190,12 @@ fn set_key<T: Serialize>(
 }
 
 /// Append to a top-level sequence, adding the key when it is absent.
-fn push_item<T: Serialize>(
+fn append_entry<T: Serialize>(
     document: &mut Document,
     root: &YamlPath,
     key: &str,
     value: &T,
-) -> result::Result<(), yamled::Error> {
+) -> Result<(), YamlError> {
     let path = root.clone().key(key);
     if document.node(&path).is_some() {
         document.push(&path, value)
@@ -205,13 +204,13 @@ fn push_item<T: Serialize>(
     }
 }
 
-/// Remove one item; the last one leaves `[]` rather than an empty value.
-fn remove_item(
+/// Remove one entry; the last one leaves `[]` rather than an empty value.
+fn remove_entry(
     document: &mut Document,
     sequence: &YamlPath,
     index: usize,
     len: usize,
-) -> result::Result<(), yamled::Error> {
+) -> Result<(), YamlError> {
     if len == 1 {
         document.replace(sequence, &Vec::<()>::new())
     } else {
@@ -219,16 +218,12 @@ fn remove_item(
     }
 }
 
-fn patch_index(
-    manifest: &Manifest,
-    name: &str,
-    root: &YamlPath,
-) -> result::Result<usize, yamled::Error> {
+fn patch_index(manifest: &Manifest, name: &str, root: &YamlPath) -> Result<usize, YamlError> {
     manifest
         .patches
         .iter()
         .position(|candidate| candidate.name == name)
-        .ok_or_else(|| yamled::Error::NoNode {
+        .ok_or_else(|| YamlError::NoNode {
             path: root.clone().key("patches"),
         })
 }
@@ -237,17 +232,21 @@ fn label(edit: &ManifestEdit) -> &'static str {
     match edit {
         ManifestEdit::SetContracts(_) => "set contracts",
         ManifestEdit::SetPublishMode(_) => "set downstream.publish",
-        ManifestEdit::SetBase { .. } => "set base",
-        ManifestEdit::InsertPatch { .. } => "insert a patch",
+        ManifestEdit::SetBase {
+            target: _,
+            stack: _,
+            canonical: _,
+        } => "set base",
+        ManifestEdit::InsertPatch { index: _, patch: _ } => "insert a patch",
         ManifestEdit::ReplacePatch(_) => "replace a patch",
-        ManifestEdit::RemovePatch { .. } => "remove a patch",
+        ManifestEdit::RemovePatch { name: _ } => "remove a patch",
         ManifestEdit::PushDisabled(_) => "add a disabled patch",
-        ManifestEdit::RemoveDisabled { .. } => "remove a disabled patch",
+        ManifestEdit::RemoveDisabled { name: _ } => "remove a disabled patch",
         ManifestEdit::PushHistory(_) => "add a history event",
     }
 }
 
-fn refused(path: &Path, what: &str, error: &yamled::Error) -> AppError {
+fn refused(path: &Path, what: &str, error: &YamlError) -> AppError {
     DomainError::manifest_invalid(format!(
         "cannot {what} in {} in place: {error}; forkctl edits only the nodes it changes, \
          so expand any anchor, alias, or flow collection there by hand",
@@ -260,7 +259,7 @@ fn refused(path: &Path, what: &str, error: &yamled::Error) -> AppError {
 // ast-grep-ignore: inline-test-module -- TODO(FRK-045)
 mod tests {
     use super::*;
-    use crate::manifest::{RecoveryEvidence, TargetType, Trailer};
+    use crate::manifest::{RecoveryEvidence, TargetForm, Trailer};
 
     // ast-grep-ignore: include-parent-path -- TODO(FRK-045)
     const EXAMPLE: &str = include_str!("../examples/fork.yaml");
@@ -288,9 +287,10 @@ mod tests {
     }
 
     fn assert_comments_kept(text: &str) {
-        // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
-        assert!(text.contains("# owned by the platform team\ndownstream:\n"));
-        assert!(text.contains("project.git # mirror\n"));
+        let source = commented();
+        let expected_prefix = source.split("base:").next().unwrap();
+        let actual_prefix = text.split("base:").next().unwrap();
+        assert_eq!(actual_prefix, expected_prefix, "{text}");
     }
 
     fn recovery() -> RecoveryEvidence {
@@ -329,7 +329,7 @@ mod tests {
     fn base_edits_change_only_the_base_values() {
         let source = commented();
         let target = BaseTarget {
-            target_type: TargetType::Branch,
+            form: TargetForm::Branch,
             selector: "refs/heads/main".into(),
             commit: "a".repeat(40),
             tag_object: None,
@@ -393,7 +393,7 @@ mod tests {
         let mut credited = plain.clone();
         credited.trailers = vec![Trailer {
             key: "Co-authored-by".into(),
-            value: "Ada <ada@example.com>".into(),
+            text: "Ada <ada@example.com>".into(),
         }];
         let text = edit(&source, &[ManifestEdit::ReplacePatch(credited.clone())]);
         assert_comments_kept(&text);

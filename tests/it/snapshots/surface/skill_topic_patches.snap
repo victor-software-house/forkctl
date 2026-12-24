@@ -1,0 +1,60 @@
+---
+source: tests/it/surface.rs
+assertion_line: 87
+expression: __ctl_rendered
+---
+# forkctl skill: patches
+
+Patch workflow (create/select/refresh/finish), remove/disable/enable transitions, declared checks, and commit trailers
+
+## Capturing downstream changes
+
+The operator chooses patch intent; `forkctl` never routes changes by filename.
+
+1. Create metadata-only intent: `mise run fork patch create NAME -l source|tooling -p PURPOSE -u STATUS -d DROP_CONDITION -s SCOPE...` (or select an existing patch with `patch select NAME`).
+2. Edit files normally and stage with `git add -- path/to/file`.
+3. `mise run fork check -s` validates the index against the active or `--patch`-named patch without mutation.
+4. `mise run fork patch refresh` captures staged files by default, refreshes the StGit patch, runs hooks, regenerates exports and `PATCHES.md`, and refreshes bookkeeping.
+5. Repeat edit, stage, check, and refresh as needed, then run `mise run fork patch finish` once settled to run the full check and clear active state.
+
+- `patch refresh -a` (`--all`) stages all changed paths owned by the patch; repeatable `-p PATHSPEC` (`--path`) limits capture to explicit Git pathspecs.
+- `patch refresh` on a non-top patch is refused unless `--rewrite-below` is passed, which unapplies patches above it (recoverable via `operation continue` or `abort`).
+- Inspect or update intent with `patch show`, `patch list`, and `patch edit`; use `-n`, `--dry-run`, or `--preview` on mutations to inspect the plan.
+- Never edit generated exports or `PATCHES.md` by hand; update intent through `forkctl` and let refresh regenerate them.
+
+## Removing, disabling, or enabling patches
+
+Use `forkctl` transitions, never raw `stg delete`, `stg pop`, or manual manifest edits:
+
+```sh
+mise run fork patch remove PATCH --reason 'Why this patch is permanently obsolete'
+mise run fork patch disable PATCH --reason 'Why this patch is temporarily excluded'
+mise run fork patch enable PATCH
+```
+
+Each transition requires a clean checked stack, writes immutable recovery evidence, regenerates exports and the ledger, and stops at the atomic exact-lease publication gate. A disabled patch is absent from the source tree but kept in manifest `disabled_patches` with its former commit and recovery tag; the bookkeeping patch can never be removed or disabled.
+
+## Declared checks
+
+A patch may declare commands that must exit 0 for the patch to still hold across rebases and refactors:
+
+```sh
+mise run fork patch edit PATCH \
+  -C 'lint=ast-grep scan --rule .ast-grep/rules/lint.yml {files}' \
+  -g 'lint=src/**/*.ts' \
+  --check-at lint=patch
+```
+
+- `-C NAME=COMMAND` runs through `sh -c` with repository-local Git variables cleared; `{files}` expands to matched tracked files, shell-quoted.
+- `-g NAME=GLOB` restricts matched files (repeatable; defaults to the patch's scope, and may be repository-wide to catch unhandled call sites). A check whose globs match zero tracked files fails as stale.
+- `--check-at NAME=stack|patch` runs on the applied stack (default) or on the patch's own commit in a disposable clone with no origin remote.
+- `--clear-checks` replaces the complete check set. Checks run during `check` after structural validation and gate `patch refresh`, `patch finish`, `rebase`, and both Git hooks.
+
+## Commit trailers
+
+- `--trailer KEY=VALUE` on `patch create` or `patch edit` appends extra commit trailers (such as `Co-authored-by`) after `Drop-When` in the order given; keys may repeat with different values.
+- On `patch edit`, `--trailer` replaces the full list and `--clear-trailers` removes it.
+- Keys are ASCII letters, digits, and hyphens starting with a letter, never `Downstream-Reason`, `Upstream-Status`, or `Drop-When`; values are one non-empty line.
+- `check` verifies that commit trailer values match the manifest in order for every declared key and ignores undeclared keys (such as `Signed-off-by`).
+
+[forkctl:skill:patches] end of topic v<VERSION>

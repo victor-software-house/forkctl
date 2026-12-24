@@ -33,6 +33,19 @@ pub(crate) enum JournalCommand {
     Rebase,
 }
 
+impl JournalCommand {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::PatchRefresh => "patch_refresh",
+            Self::PatchEdit => "patch_edit",
+            Self::PatchRemove => "patch_remove",
+            Self::PatchDisable => "patch_disable",
+            Self::PatchEnable => "patch_enable",
+            Self::Rebase => "rebase",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PatchCommitEvidence {
@@ -94,4 +107,22 @@ pub(crate) struct OperationState {
     pub report: Option<ReportEvidence>,
     #[serde(default)]
     pub next_actions: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use rstest::rstest;
+
+    use super::JournalCommand;
+
+    #[rstest]
+    #[case(JournalCommand::PatchRefresh)]
+    #[case(JournalCommand::PatchEdit)]
+    #[case(JournalCommand::PatchRemove)]
+    #[case(JournalCommand::PatchDisable)]
+    #[case(JournalCommand::PatchEnable)]
+    #[case(JournalCommand::Rebase)]
+    fn journal_command_as_str_matches_serde_name(#[case] command: JournalCommand) {
+        assert_eq!(serde_json::to_value(command).unwrap(), command.as_str());
+    }
 }

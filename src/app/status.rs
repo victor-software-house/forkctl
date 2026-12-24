@@ -1,4 +1,7 @@
+use std::path::{Path, PathBuf};
+
 use super::App;
+use super::check::ActivePatchRule;
 use crate::error::AppResult as Result;
 use crate::process;
 use crate::protocol::{CheckSummary, PatchSummary, StatusResult};
@@ -9,7 +12,7 @@ impl App {
             self.load_operation_manifest()?;
         }
         let manifest = self.manifest()?;
-        let check = match self.check_repository(false) {
+        let check = match self.check_repository(ActivePatchRule::Forbid) {
             Ok(_) => CheckSummary {
                 ok: true,
                 message: None,
@@ -73,13 +76,25 @@ impl App {
     }
 }
 
-fn series(app: &App, state: &str) -> Vec<String> {
+pub(super) fn series(app: &App, state: &str) -> Vec<String> {
     process::capture(&app.repo, "stg", ["series", state, "--no-prefix"]).map_or_default(|value| {
         value
             .lines()
             .map(str::trim)
             .filter(|line| !line.is_empty())
-            .map(str::to_string)
+            .map(str::to_owned)
             .collect()
     })
+}
+
+pub(super) fn display_paths(repo: &Path, paths: &[PathBuf]) -> Vec<String> {
+    paths
+        .iter()
+        .map(|path| {
+            path.strip_prefix(repo)
+                .unwrap_or(path)
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect()
 }

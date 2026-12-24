@@ -2,7 +2,8 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::{fs, iter};
 
-use super::{App, write_atomic};
+use super::check::ActivePatchRule;
+use super::{App, FetchOutput, write_atomic};
 use crate::error::{AppError, AppResult as Result, DomainError, InternalResultExt as _};
 use crate::manifest::{BaseTarget, DroppedPatch, HistoryEvent, PatchLayer, ReplayPathChange};
 use crate::manifest_edit::ManifestEdit;
@@ -17,9 +18,9 @@ impl App {
         self.require_declared_branch()?;
         self.require_no_active_patch()?;
         self.require_no_operation()?;
-        self.check_repository(false)?;
+        self.check_repository(ActivePatchRule::Forbid)?;
         let target = self.resolve_target(selector)?;
-        self.fetch_upstream(false)?;
+        self.fetch_upstream(FetchOutput::Default)?;
         let plan = MutationPlan {
             command: "rebase".into(),
             reads: vec![
@@ -85,11 +86,11 @@ impl App {
             stack: new_base.clone(),
             canonical,
         }];
-        if !dropped.items.is_empty() || !path_changes.is_empty() {
+        if !dropped.patches.is_empty() || !path_changes.is_empty() {
             edits.push(ManifestEdit::PushHistory(HistoryEvent::Rebase {
                 target: target.clone(),
                 recovery: operation.recovery.clone(),
-                dropped: dropped.items.clone(),
+                dropped: dropped.patches.clone(),
                 path_changes: path_changes.clone(),
             }));
         }
@@ -130,7 +131,7 @@ impl App {
         // leaves a reviewable candidate that publish checks again.
         let check = self.check_written_operation(
             &operation,
-            false,
+            ActivePatchRule::Forbid,
             "ready_to_publish",
             "review the range-diff report, then mise run fork publish, which checks again",
         )?;
@@ -265,7 +266,7 @@ impl App {
         if dropped.is_empty() {
             return Ok(DroppedPatches::default());
         }
-        let command = iter::once("delete".to_string())
+        let command = iter::once("delete".to_owned())
             .chain(dropped.iter().map(|item| item.patch.name.clone()))
             .collect::<Vec<_>>();
         run(&self.repo, "stg", command)?;
@@ -301,7 +302,7 @@ impl App {
         }
         Ok(DroppedPatches {
             names,
-            items: dropped,
+            patches: dropped,
             removed_exports,
         })
     }
@@ -335,14 +336,14 @@ impl App {
             target: operation
                 .target
                 .as_ref()
-                .map_or_else(|| "unknown".to_string(), |target| target.selector.clone()),
+                .map_or_else(|| "unknown".to_owned(), |target| target.selector.clone()),
             old_base: operation.old_base.clone(),
             old_tip: operation.old_tip.clone(),
-            new_base: new_base.to_string(),
-            new_tip: new_tip.to_string(),
+            new_base: new_base.to_owned(),
+            new_tip: new_tip.to_owned(),
             recovery_tag: operation.recovery.tag.clone(),
             exports,
-            range_diff: range.to_string(),
+            range_diff: range.to_owned(),
         })
         .internal("render rebase report")
     }
@@ -351,6 +352,6 @@ impl App {
 #[derive(Default)]
 struct DroppedPatches {
     names: Vec<String>,
-    items: Vec<DroppedPatch>,
+    patches: Vec<DroppedPatch>,
     removed_exports: Vec<PathBuf>,
 }

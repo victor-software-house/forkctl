@@ -161,9 +161,11 @@ pub(crate) fn ensure_default_branch(
         .block_on(client.set_default_branch(&target.owner, &target.name, target_branch))
         .map_err(|error| match error {
             GitHubError::HttpStatus {
+                operation: _,
                 status: 403,
+                rate_limit_remaining: _,
+                retry_after: _,
                 ref body,
-                ..
             } => DomainError::github_api_failed(format!(
                 "GitHub rejected setting default_branch to `{target_branch}` with HTTP 403 (requires `Administration: write` or classic `repo` scope; pass --no-set-default-branch or set FORKCTL_NO_SET_DEFAULT_BRANCH=1 to skip): {body}"
             ))
@@ -171,10 +173,26 @@ pub(crate) fn ensure_default_branch(
             other @ (GitHubError::Host(_)
             | GitHubError::Auth(_)
             | GitHubError::Http(_)
-            | GitHubError::Transport { .. }
-            | GitHubError::HttpStatus { .. }
-            | GitHubError::GraphQl { .. }
-            | GitHubError::Decode { .. }) => map_github_error(other),
+            | GitHubError::Transport {
+                operation: _,
+                source: _,
+            }
+            | GitHubError::HttpStatus {
+                operation: _,
+                status: _,
+                rate_limit_remaining: _,
+                retry_after: _,
+                body: _,
+            }
+            | GitHubError::GraphQl {
+                operation: _,
+                rate_limited: _,
+                message: _,
+            }
+            | GitHubError::Decode {
+                operation: _,
+                message: _,
+            }) => map_github_error(other),
         })
 }
 
@@ -308,16 +326,25 @@ pub(crate) fn push_ref_smart_http(push: SmartHttpPush<'_>, token: &Token) -> Res
             )
             .into()
         }
-        PushError::HostNotAllowed { .. }
-        | PushError::InsecureScheme { .. }
-        | PushError::InvalidUrl { .. } => DomainError::invalid_request(error.to_string()).into(),
+        PushError::HostNotAllowed { host: _ }
+        | PushError::InsecureScheme { url: _ }
+        | PushError::InvalidUrl { url: _, reason: _ } => {
+            DomainError::invalid_request(error.to_string()).into()
+        }
         other @ (PushError::InvalidAuthHeader
-        | PushError::HttpClient { .. }
-        | PushError::Transport { .. }
-        | PushError::HttpStatus { .. }
-        | PushError::Protocol { .. }
-        | PushError::Pack { .. }
-        | PushError::RemoteRejected { .. }) => {
+        | PushError::HttpClient { source: _ }
+        | PushError::Transport {
+            phase: _,
+            source: _,
+        }
+        | PushError::HttpStatus {
+            phase: _,
+            status: _,
+            body: _,
+        }
+        | PushError::Protocol { message: _ }
+        | PushError::Pack { message: _ }
+        | PushError::RemoteRejected { message: _ }) => {
             DomainError::github_api_failed(other.to_string()).into()
         }
     })
@@ -341,10 +368,26 @@ fn map_github_error(error: GitHubError) -> AppError {
         GitHubError::Host(err) => DomainError::invalid_request(err.to_string()).into(),
         GitHubError::Auth(err) => DomainError::github_auth_missing(err.to_string()).into(),
         other @ (GitHubError::Http(_)
-        | GitHubError::Transport { .. }
-        | GitHubError::HttpStatus { .. }
-        | GitHubError::GraphQl { .. }
-        | GitHubError::Decode { .. }) => DomainError::github_api_failed(other.to_string()).into(),
+        | GitHubError::Transport {
+            operation: _,
+            source: _,
+        }
+        | GitHubError::HttpStatus {
+            operation: _,
+            status: _,
+            rate_limit_remaining: _,
+            retry_after: _,
+            body: _,
+        }
+        | GitHubError::GraphQl {
+            operation: _,
+            rate_limited: _,
+            message: _,
+        }
+        | GitHubError::Decode {
+            operation: _,
+            message: _,
+        }) => DomainError::github_api_failed(other.to_string()).into(),
     }
 }
 
@@ -416,7 +459,7 @@ mod tests {
         let (u, h) =
             resolve_push_target(&ghe, Some("ghe.example.test"), Some("https://github.com"));
         assert_eq!(u, "https://ghe.example.test/o/r.git");
-        assert!(h.validate_url(&u).is_ok());
+        h.validate_url(&u).unwrap();
 
         let (u, h) = resolve_push_target(
             &ghe,
@@ -424,7 +467,7 @@ mod tests {
             Some("https://ghe.example.test:8443/"),
         );
         assert_eq!(u, "https://ghe.example.test:8443/o/r.git");
-        assert!(h.validate_url(&u).is_ok());
+        h.validate_url(&u).unwrap();
 
         let gh = RemoteRepo {
             host: "github.com".into(),
@@ -433,10 +476,13 @@ mod tests {
         };
         let (u, h) = resolve_push_target(&gh, None, Some("https://evil.example.test"));
         assert_eq!(u, "https://github.com/o/r.git");
-        assert!(h.validate_url("https://evil.example.test/o/r.git").is_err());
+        assert!(matches!(
+            h.validate_url("https://evil.example.test/o/r.git"),
+            Err(PushError::HostNotAllowed { host }) if host == "evil.example.test"
+        ));
 
         let (u, h) = resolve_push_target(&gh, None, Some("http://127.0.0.1:43210/"));
         assert_eq!(u, "http://127.0.0.1:43210/o/r.git");
-        assert!(h.validate_url(&u).is_ok());
+        h.validate_url(&u).unwrap();
     }
 }

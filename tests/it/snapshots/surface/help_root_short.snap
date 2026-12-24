@@ -1,0 +1,72 @@
+---
+source: tests/it/surface.rs
+assertion_line: 111
+expression: __ctl_rendered
+---
+Usage: forkctl [OPTIONS] [COMMAND]
+
+Maintain an explicit audited StGit downstream patch stack
+
+Commands
+┌────────────┬─────────────────────────────────────────────────────────────────┐
+│ init       ┆ Bootstrap a new contract or hydrate a fresh clone               │
+│ status     ┆ Inspect repository, patch, worktree, check, and operation state │
+│ check      ┆ Check the complete repository or the staged index               │
+│ patch      ┆ Create, inspect, select, edit, refresh, or finish patches       │
+│ rebase     ┆ Replay the declared stack onto an exact upstream target         │
+│ contract   ┆ Edit declarative repository contracts                           │
+│ upgrade    ┆ Rewrite a manifest from forkctl 0.0.48 or earlier as this       │
+│            ┆ release's schema, and refresh the bookkeeping patch             │
+│ publish    ┆ Publish the managed branch using the repository default, or an  │
+│            ┆ explicit mode                                                   │
+│ operation  ┆ Inspect, continue, or abort the current operation               │
+│ completion ┆ Generate shell completion registration                          │
+│ api        ┆ Use the versioned local JSON API                                │
+│ help       ┆ Print this message or the help of the given subcommand(s)       │
+└────────────┴─────────────────────────────────────────────────────────────────┘
+
+Output
+┌────┬────────────┬────────────────────────────────┬───────────────────────────┐
+│ -m ┆ --manifest ┆ MANIFEST                       ┆ Manifest path; defaults   │
+│    ┆            ┆                                ┆ to `patches/fork.yaml`    │
+│    ┆            ┆                                ┆ [env: FORKCTL_MANIFEST]   │
+│ -f ┆ --format   ┆ [pretty|json|tsv|csv|markdown] ┆ Output representation     │
+│    ┆            ┆                                ┆ [env: FORKCTL_FORMAT]     │
+│ -c ┆ --color    ┆ [auto|always|never]            ┆ Pretty-output colour      │
+│    ┆            ┆                                ┆ policy. JSON never        │
+│    ┆            ┆                                ┆ contains ANSI [default:   │
+│    ┆            ┆                                ┆ auto] [env:               │
+│    ┆            ┆                                ┆ FORKCTL_COLOR]            │
+│    ┆ --no-color ┆                                ┆ Force colourless pretty   │
+│    ┆            ┆                                ┆ output. Wins over         │
+│    ┆            ┆                                ┆ `--color`                 │
+│ -q ┆ --quiet    ┆                                ┆ Suppress successful       │
+│    ┆            ┆                                ┆ pretty output [env:       │
+│    ┆            ┆                                ┆ FORKCTL_QUIET]            │
+│    ┆ --stream   ┆                                ┆ Write each record when    │
+│    ┆            ┆                                ┆ the command produces it   │
+│    ┆            ┆                                ┆ [env: FORKCTL_STREAM]     │
+│    ┆ --json     ┆                                ┆ Shorthand for `--format   │
+│    ┆            ┆                                ┆ json` [env: FORKCTL_JSON] │
+└────┴────────────┴────────────────────────────────┴───────────────────────────┘
+
+Input
+┌──┬────────────────┬────────────────────────┬─────────────────────────────────┐
+│  ┆ --input        ┆ FILE                   ┆ Fill this command's arguments   │
+│  ┆                ┆                        ┆ from a document; `-` reads      │
+│  ┆                ┆                        ┆ stdin [env: FORKCTL_INPUT]      │
+│  ┆ --input-format ┆ [toml|yaml|jsonc|json] ┆ The document's format, which    │
+│  ┆                ┆                        ┆ stdin needs; a file's extension │
+│  ┆                ┆                        ┆ names it otherwise [env:        │
+│  ┆                ┆                        ┆ FORKCTL_INPUT_FORMAT]           │
+└──┴────────────────┴────────────────────────┴─────────────────────────────────┘
+
+Options
+┌────┬───────────┬──┬───────────────┐
+│ -V ┆ --version ┆  ┆ Print version │
+└────┴───────────┴──┴───────────────┘
+
+Help
+┌────┬────────┬──┬─────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see more with '--help') │
+└────┴────────┴──┴─────────────────────────────────────┘

@@ -4,12 +4,14 @@ use std::path::Path;
 
 use ctl_core::git::Lease;
 
+use super::check::ActivePatchRule;
 use super::github::{self, GitHubOptions, SmartHttpPush};
-use super::{App, fetch_upstream, resolve_target, upstream_tracking_ref};
+use super::{App, FetchOutput, fetch_upstream, resolve_target, upstream_tracking_ref};
 use crate::error::{AppError, AppResult as Result, DomainError, InternalResultExt as _};
 use crate::manifest;
 use crate::manifest::{
-    Base, Contracts, Documents, Downstream, Manifest, Patch, PatchLayer, SCHEMA, Upstream,
+    Base, BaseTarget, Contracts, Documents, Downstream, Manifest, Patch, PatchLayer, SCHEMA,
+    TargetForm, Upstream,
 };
 use crate::process::{capture, run, run_operator};
 use crate::protocol::{CommandResult, ExecutionMode, InitArgs, InitResult, MutationPlan};
@@ -162,7 +164,7 @@ impl App {
         // base meets that branch, as rebase records it, and the tag's
         // own commits are drift that allow_base must cover. Both are
         // settled before anything is pushed or written.
-        fetch_upstream(&self.repo, &manifest.upstream, true)?;
+        fetch_upstream(&self.repo, &manifest.upstream, FetchOutput::Quiet)?;
         let upstream_tracking = upstream_tracking_ref(&manifest.upstream)?;
         manifest.base.canonical = match capture(
             &self.repo,
@@ -172,7 +174,10 @@ impl App {
             Ok(canonical) => canonical,
             // git merge-base exits non-zero when the two commits share no
             // history.
-            Err(AppError::Domain { .. }) => {
+            Err(AppError::Domain {
+                error: _,
+                causes: _,
+            }) => {
                 return Err(DomainError::invalid_request(format!(
                     "base {} shares no history with {upstream_tracking}",
                     target.commit
@@ -218,7 +223,7 @@ impl App {
         let github_target = downstream_url
             .as_deref()
             .and_then(|url| github::parse_allowed_remote(url, github_options.host));
-        let mut hooks = vec!["commit-msg and pre-commit via StGit".to_string()];
+        let mut hooks = vec!["commit-msg and pre-commit via StGit".to_owned()];
         let mut ref_updates = Vec::new();
         if create_downstream {
             if github_target.is_none() {
@@ -342,7 +347,7 @@ impl App {
         add.extend(captured.iter().map(OsString::from));
         run(&self.repo, "git", add)?;
         run(&self.repo, "stg", ["refresh", "--index"])?;
-        let check = self.check_repository(false)?;
+        let check = self.check_repository(ActivePatchRule::Forbid)?;
         Ok(CommandResult::Init(InitResult {
             created: true,
             hydrated: false,
@@ -351,6 +356,29 @@ impl App {
             bookkeeping_commit: self.patch_commit(&bookkeeping_patch)?,
             check,
         }))
+    }
+
+    fn fetch_target(&self, target: &BaseTarget, output: FetchOutput) -> Result<()> {
+        let manifest = self.manifest()?;
+        let selector = if target.form == TargetForm::Tag && target.tag_object.is_some() {
+            target.selector.as_str()
+        } else {
+            target.commit.as_str()
+        };
+        let mut args = vec!["fetch"];
+        if output == FetchOutput::Quiet {
+            args.push("--quiet");
+        }
+        args.extend(["--no-tags", manifest.upstream.remote.as_str(), selector]);
+        run(&self.repo, "git", args)?;
+        let resolved = capture(&self.repo, "git", ["rev-parse", "FETCH_HEAD^{commit}"])?;
+        if resolved != target.commit {
+            return Err(AppError::internal_message(format!(
+                "recorded target {} resolves to {resolved}, expected {}",
+                target.selector, target.commit
+            )));
+        }
+        self.verify_target_evidence(target)
     }
 
     fn hydrate(&self, mode: ExecutionMode) -> Result<CommandResult> {
@@ -390,8 +418,8 @@ impl App {
                 "DISABLED",
             ],
         )?;
-        self.fetch_upstream(true)?;
-        self.fetch_target(&manifest.base.target, true)?;
+        self.fetch_upstream(FetchOutput::Quiet)?;
+        self.fetch_target(&manifest.base.target, FetchOutput::Quiet)?;
         for recovery in manifest.recovery_evidence() {
             if self
                 .local_tag_object(&recovery.tag)
@@ -436,13 +464,13 @@ impl App {
                 run(&self.repo, "git", ["reset", "--hard", &stack_tip])?;
             }
             run(&self.repo, "stg", ["init"])?;
-            let command = iter::once("uncommit".to_string())
+            let command = iter::once("uncommit".to_owned())
                 .chain(expected.iter().rev().cloned())
                 .collect::<Vec<_>>();
             run(&self.repo, "stg", command)?;
             true
         };
-        let check = self.check_repository(false)?;
+        let check = self.check_repository(ActivePatchRule::Forbid)?;
         Ok(CommandResult::Init(InitResult {
             created: false,
             hydrated,

@@ -1,0 +1,36 @@
+---
+source: tests/it/surface.rs
+assertion_line: 87
+expression: __ctl_rendered
+---
+# forkctl skill: operations
+
+Git-private operation journal, conflict recovery (status/continue/abort), mise snapshots, and safety invariants
+
+## Operation journal and conflict recovery
+
+Mutations that can stop partway track state in one Git-private operation journal:
+
+```sh
+mise run fork operation status
+mise run fork operation continue
+mise run fork operation abort --dry-run
+mise run fork operation abort --yes
+```
+
+1. Run `operation status` and follow its reported phase and next actions (usable even when a conflict leaves the tracked manifest unreadable).
+2. Resolve the Git or StGit conflict without deleting `forkctl` state or recovery refs.
+3. Run `operation continue` so `forkctl` regenerates exports and ledger and runs `check`.
+4. To abandon, inspect `operation abort --dry-run` before running `operation abort --yes`. Abort closes the operation once the restored stack matches the journal; if the restored stack then fails `check`, abort reports that and the operation is still closed.
+
+`forkctl` snapshots `mise.toml` and `mise.lock` into `.git/forkctl/workspace/` at operation start and restores them as temporary files if a mid-stack refresh pops them so `mise run fork` keeps working; `continue` and `abort` remove those temporaries before StGit reapplies later patches.
+
+## Safety invariants
+
+- `forkctl` never guesses patch intent, stashes changes, edits hook configuration, or administers remote branch policy or GitHub rulesets.
+- The upstream push URL must remain `DISABLED`.
+- Do not delete, retarget, recreate, or substitute recovery tags, and do not delete Git-private operation files by hand.
+- Dirty worktrees, incomplete active patches, unresolved operations, scope drift, evidence drift, stale leases, and non-atomic publication all fail closed.
+- Consumer build, packaging, signing, hosting, and semantic test verification stay outside `forkctl`.
+
+[forkctl:skill:operations] end of topic v<VERSION>

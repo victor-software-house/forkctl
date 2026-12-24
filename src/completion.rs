@@ -23,17 +23,17 @@ pub(crate) fn remote_completer() -> ArgValueCompleter {
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
-pub(crate) enum CandidateType {
+pub(crate) enum CompletionSubject {
     Patch,
     Ref,
     Remote,
 }
 
-pub(crate) fn candidate_lines(candidate_type: CandidateType) -> Vec<String> {
-    let values = match candidate_type {
-        CandidateType::Patch => patch_candidates(OsStr::new("")),
-        CandidateType::Ref => ref_candidates(OsStr::new("")),
-        CandidateType::Remote => remote_candidates(OsStr::new("")),
+pub(crate) fn candidate_lines(subject: CompletionSubject) -> Vec<String> {
+    let values = match subject {
+        CompletionSubject::Patch => patch_candidates(OsStr::new("")),
+        CompletionSubject::Ref => ref_candidates(OsStr::new("")),
+        CompletionSubject::Remote => remote_candidates(OsStr::new("")),
     };
     values
         .into_iter()
@@ -70,7 +70,7 @@ fn patch_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
     let active = git_private(&repo, "forkctl/active.json")
         .and_then(|path| fs::read(path).ok())
         .and_then(|bytes| serde_json::from_slice::<ActivePatchState>(&bytes).ok())
-        .map(|active| active.name().to_string());
+        .map(|active| active.name().to_owned());
     if let Some(active) = active
         && !values.contains(&active)
     {
@@ -96,7 +96,7 @@ fn ref_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
     ) else {
         return Vec::new();
     };
-    candidates(output.lines().map(str::to_string), &prefix)
+    candidates(output.lines().map(str::to_owned), &prefix)
 }
 
 fn remote_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
@@ -107,7 +107,7 @@ fn remote_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
     let Ok(output) = capture(&cwd, "git", ["remote"]) else {
         return Vec::new();
     };
-    candidates(output.lines().map(str::to_string), &prefix)
+    candidates(output.lines().map(str::to_owned), &prefix)
 }
 
 fn candidates(values: impl IntoIterator<Item = String>, prefix: &str) -> Vec<CompletionCandidate> {

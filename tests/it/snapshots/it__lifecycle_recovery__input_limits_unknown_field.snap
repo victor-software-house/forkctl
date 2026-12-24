@@ -1,0 +1,5 @@
+---
+source: tests/it/lifecycle_recovery.rs
+assertion_line: 572
+---
+<repository>/.config/input.yaml:2:3: unknown field `max_widgets`, expected one of `max_reader_input_bytes`, `max_depth`, `max_nodes`, `max_buffered_comment_events`, `simple_key_max_lookahead`, `flow_nesting_limit`, `max_events`, `max_aliases`, `max_anchors`, `max_recorded_anchor_events`, `max_recorded_anchor_bytes`, `max_property_expansion_depth`, `max_total_property_interpolation_work`, `max_inclusion_depth`, `max_documents`, `max_total_scalar_bytes`, `max_total_comment_bytes`, `max_merge_keys`, `alias_anchor_min_aliases`, `alias_anchor_ratio_multiplier`, `max_total_replayed_events`, `max_replay_stack_depth`, `max_alias_expansions_per_anchor`

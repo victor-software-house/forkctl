@@ -33,7 +33,7 @@ Base: `{{ target_selector }}` (`{{ base_sha }}`)
 | Patch | Trailer | Value |
 |:--|:--|:--|
 {% for trailer in trailers -%}
-| `{{ trailer.patch }}` | `{{ trailer.key }}` | `{{ trailer.value }}` |
+| `{{ trailer.patch }}` | `{{ trailer.key }}` | `{{ trailer.text }}` |
 {% endfor %}
 {% endif -%}
 ## History

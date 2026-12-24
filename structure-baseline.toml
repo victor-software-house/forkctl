@@ -10,6 +10,3 @@
 
 [directories]
 "src" = 18
-
-[test_files]
-"tests/lifecycle.rs" = 3914

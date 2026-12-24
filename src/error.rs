@@ -1,8 +1,10 @@
+use std::error::Error as StdError;
 use std::ffi::OsString;
-use std::fmt::Display;
+use std::fmt::{self, Display};
 use std::path::Path;
 use std::process::Output;
-use std::{error, fmt};
+
+use anyhow::Error as AnyhowError;
 
 use crate::protocol::{ApiError, ApiErrorCode, CheckFinding, ErrorDetails};
 use crate::state::OperationState;
@@ -15,19 +17,19 @@ pub(crate) enum AppError {
         error: Box<DomainError>,
         causes: Vec<String>,
     },
-    Internal(anyhow::Error),
+    Internal(AnyhowError),
 }
 
 impl AppError {
     pub(crate) fn internal(
-        error: impl Into<anyhow::Error>,
+        error: impl Into<AnyhowError>,
         context: impl Display + Send + Sync + 'static,
     ) -> Self {
         Self::Internal(error.into().context(context))
     }
 
     pub(crate) fn internal_message(message: impl Into<String>) -> Self {
-        Self::Internal(anyhow::Error::msg(message.into()))
+        Self::Internal(AnyhowError::msg(message.into()))
     }
 
     pub(crate) fn context(self, context: impl Into<String>) -> Self {
@@ -66,15 +68,15 @@ impl From<DomainError> for AppError {
 }
 
 impl Display for AppError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Domain { error, .. } => error.fmt(formatter),
-            Self::Internal(error) => error.fmt(formatter),
+            Self::Domain { error, causes: _ } => error.fmt(f),
+            Self::Internal(error) => error.fmt(f),
         }
     }
 }
 
-impl error::Error for AppError {}
+impl StdError for AppError {}
 
 /// Explicitly marks an infrastructure failure as internal.
 ///
@@ -87,7 +89,7 @@ pub(crate) trait InternalResultExt<T> {
 
 impl<T, E> InternalResultExt<T> for Result<T, E>
 where
-    E: Into<anyhow::Error>,
+    E: Into<AnyhowError>,
 {
     fn internal(self, context: impl Display + Send + Sync + 'static) -> AppResult<T> {
         self.map_err(|error| AppError::internal(error, context))
@@ -322,13 +324,13 @@ impl DomainError {
         cwd: &Path,
         output: &Output,
     ) -> Self {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         let args = args
             .iter()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect::<Vec<_>>();
         let invocation = if args.is_empty() {
-            program.to_string()
+            program.to_owned()
         } else {
             format!("{program} {}", args.join(" "))
         };
@@ -341,7 +343,7 @@ impl DomainError {
             ApiErrorCode::SubprocessFailed,
             message,
             ErrorDetails::Subprocess {
-                program: program.to_string(),
+                program: program.to_owned(),
                 args,
                 cwd: cwd.display().to_string(),
                 exit_code: output.status.code(),
@@ -351,10 +353,10 @@ impl DomainError {
     }
 
     pub(crate) fn wrong_tracking(branch: &str, actual: Option<&str>, expected: &str) -> Self {
-        let message = match actual {
-            Some(actual) => format!("branch {branch} tracks {actual}, expected {expected}"),
-            None => format!("branch {branch} tracks no upstream, expected {expected}"),
-        };
+        let message = actual.map_or_else(
+            || format!("branch {branch} tracks no upstream, expected {expected}"),
+            |actual| format!("branch {branch} tracks {actual}, expected {expected}"),
+        );
         Self::invalid_request(message)
             .suggest(format!("git branch --set-upstream-to={expected} {branch}"))
     }
@@ -410,12 +412,12 @@ impl DomainError {
 }
 
 impl Display for DomainError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.message)
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
     }
 }
 
-impl error::Error for DomainError {}
+impl StdError for DomainError {}
 
 #[cfg(test)]
 // ast-grep-ignore: inline-test-module -- TODO(FRK-045)
@@ -438,8 +440,11 @@ mod tests {
 
         assert!(matches!(combined.code, ApiErrorCode::RemoteAdvanced));
         assert!(!combined.retryable);
-        assert!(combined.message.contains("advanced to actual"));
-        assert!(combined.message.contains("git reset --soft failed"));
+        assert_eq!(
+            combined.message,
+            "remote refs/heads/main advanced to actual; expected expected; \
+             also failed to restore local stack: git reset --soft failed"
+        );
     }
 
     #[test]

@@ -1,0 +1,13 @@
+---
+source: tests/it/surface.rs
+assertion_line: 87
+expression: __ctl_rendered
+---
+# forkctl skill topics
+
+| Topic        | Command                    | Summary                                                                                                                   |
+| ------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `patches`    | `forkctl skill patches`    | Patch workflow (create/select/refresh/finish), remove/disable/enable transitions, declared checks, and commit trailers    |
+| `lifecycle`  | `forkctl skill lifecycle`  | Bootstrap/clone hydration (init), schema upgrades, rebase, atomic publish modes (rewrite/append/propose), and Git hooks   |
+| `operations` | `forkctl skill operations` | Git-private operation journal, conflict recovery (status/continue/abort), mise snapshots, and safety invariants           |
+| `protocol`   | `forkctl skill protocol`   | Sources of truth, output formats (pretty/tsv/json), FORKCTL_* env vars, --input documents, and typed JSON api call/schema |

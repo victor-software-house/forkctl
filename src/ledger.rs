@@ -34,7 +34,7 @@ struct CheckRow {
 struct TrailerRow {
     patch: String,
     key: String,
-    value: String,
+    text: String,
 }
 
 struct HistoryRow {
@@ -110,7 +110,7 @@ pub(crate) fn render(manifest: &Manifest) -> Result<String> {
                 patch.trailers.iter().map(|trailer| TrailerRow {
                     patch: escape(&patch.name),
                     key: escape(&trailer.key),
-                    value: escape(&trailer.value),
+                    text: escape(&trailer.text),
                 })
             })
             .collect(),
@@ -127,9 +127,9 @@ fn history_rows(manifest: &Manifest) -> Vec<HistoryRow> {
         .flat_map(|event| match event {
             HistoryEvent::Rebase {
                 target,
+                recovery: _,
                 dropped,
                 path_changes,
-                ..
             } => dropped
                 .iter()
                 .map(|item| HistoryRow {
@@ -167,7 +167,10 @@ fn history_rows(manifest: &Manifest) -> Vec<HistoryRow> {
                 target_commit: "—".into(),
                 purpose: escape(&record.reason),
             }],
-            HistoryEvent::PatchEnabled { record, .. } => vec![HistoryRow {
+            HistoryEvent::PatchEnabled {
+                record,
+                recovery: _,
+            } => vec![HistoryRow {
                 event: "re-enabled",
                 patch: escape(&record.patch.name),
                 commit: record.commit.clone(),
@@ -220,9 +223,9 @@ mod tests {
         assert!(!plain.contains("## Trailers"), "{plain}");
 
         manifest.patches[0].trailers = ["Ada <ada@example.com>", "Grace <grace@example.com>"]
-            .map(|value| Trailer {
+            .map(|text| Trailer {
                 key: "Co-authored-by".into(),
-                value: value.into(),
+                text: text.into(),
             })
             .to_vec();
         let declared = render(&manifest).unwrap();

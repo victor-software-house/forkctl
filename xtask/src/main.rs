@@ -16,17 +16,17 @@
 use std::path::{Path, PathBuf};
 use std::{env, fs, process};
 
-const MIN_MISE_MARKER: &str = "min_version = \"";
-const RUST_TOOL_MARKER: &str = "rust = { version = \"";
-const CHANNEL_MARKER: &str = "channel = \"";
-const NIGHTLY_ENTRY_MARKER: &str = "{ version = \"nightly-";
-const STGIT_TOOL_MARKER: &str = "\"cargo:stgit\" = { version = \"";
-const NEXTEST_TOOL_MARKER: &str = "\"github:nextest-rs/nextest\" = \"";
-const LEFTHOOK_TOOL_MARKER: &str = "lefthook = \"";
-const USAGE_TOOL_MARKER: &str = "usage = \"";
-const GH_TOOL_MARKER: &str = "gh = \"";
-const AST_GREP_TOOL_MARKER: &str = "ast-grep = \"";
-const RUST_VERSION_MARKER: &str = "rust-version = \"";
+const MIN_MISE_MARKER: &str = r#"min_version = ""#;
+const RUST_TOOL_MARKER: &str = r#"rust = { version = ""#;
+const CHANNEL_MARKER: &str = r#"channel = ""#;
+const NIGHTLY_ENTRY_MARKER: &str = r#"{ version = "nightly-"#;
+const STGIT_TOOL_MARKER: &str = r#""cargo:stgit" = { version = ""#;
+const NEXTEST_TOOL_MARKER: &str = r#""github:nextest-rs/nextest" = ""#;
+const LEFTHOOK_TOOL_MARKER: &str = r#"lefthook = ""#;
+const USAGE_TOOL_MARKER: &str = r#"usage = ""#;
+const GH_TOOL_MARKER: &str = r#"gh = ""#;
+const AST_GREP_TOOL_MARKER: &str = r#"ast-grep = ""#;
+const RUST_VERSION_MARKER: &str = r#"rust-version = ""#;
 
 struct ToolVersions {
     minimum_mise: String,
@@ -40,6 +40,12 @@ struct ToolVersions {
     ast_grep: String,
 }
 
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+enum SyncMode {
+    Check,
+    Write,
+}
+
 fn main() {
     if let Err(error) = run() {
         eprintln!("version-sync: {error}");
@@ -48,30 +54,30 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    let check = match env::args().nth(1).as_deref() {
-        Some("--check") => true,
-        None => false,
+    let mode = match env::args().nth(1).as_deref() {
+        Some("--check") => SyncMode::Check,
+        None => SyncMode::Write,
         Some(argument) => return Err(format!("unknown argument: {argument}")),
     };
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .ok_or_else(|| "xtask manifest has no parent".to_string())?
+        .ok_or_else(|| "xtask manifest has no parent".to_owned())?
         .to_owned();
     let tool_versions = read_tool_versions(&root)?;
 
-    sync_file(&root.join("Cargo.toml"), check, |contents| {
-        replace_values(contents, RUST_VERSION_MARKER, &tool_versions.rust, 1)
+    sync_file(&root.join("Cargo.toml"), mode, |contents| {
+        replace_pins(contents, RUST_VERSION_MARKER, &tool_versions.rust, 1)
     })?;
-    sync_file(&root.join("tasks/fork/fork"), check, |contents| {
-        let contents = replace_values(contents, RUST_TOOL_MARKER, &tool_versions.rust, 1)?;
-        replace_values(&contents, STGIT_TOOL_MARKER, &tool_versions.stgit, 1)
+    sync_file(&root.join("tasks/fork/fork"), mode, |contents| {
+        let contents = replace_pins(contents, RUST_TOOL_MARKER, &tool_versions.rust, 1)?;
+        replace_pins(&contents, STGIT_TOOL_MARKER, &tool_versions.stgit, 1)
     })?;
     for path in [
         root.join("tasks/fork/hooks/install"),
         root.join("tasks/fork/hooks/validate"),
     ] {
-        sync_file(&path, check, |contents| {
-            replace_values(contents, LEFTHOOK_TOOL_MARKER, &tool_versions.lefthook, 1)
+        sync_file(&path, mode, |contents| {
+            replace_pins(contents, LEFTHOOK_TOOL_MARKER, &tool_versions.lefthook, 1)
         })?;
     }
     // format:fix must format on the same nightly as the catalog's format check.
@@ -82,11 +88,11 @@ fn run() -> Result<(), String> {
             tool_versions.nightly
         ));
     }
-    sync_file(&root.join("examples/mise.toml"), check, |contents| {
-        replace_values(contents, MIN_MISE_MARKER, &tool_versions.minimum_mise, 1)
+    sync_file(&root.join("examples/mise.toml"), mode, |contents| {
+        replace_pins(contents, MIN_MISE_MARKER, &tool_versions.minimum_mise, 1)
     })?;
-    sync_file(&root.join("README.md"), check, |contents| {
-        replace_values(contents, MIN_MISE_MARKER, &tool_versions.minimum_mise, 1)
+    sync_file(&root.join("README.md"), mode, |contents| {
+        replace_pins(contents, MIN_MISE_MARKER, &tool_versions.minimum_mise, 1)
     })?;
     check_lock(
         &root.join("mise.lock"),
@@ -118,33 +124,33 @@ fn read_tool_versions(root: &Path) -> Result<ToolVersions, String> {
     let test = read(&root.join("mise.test.toml"))?;
     // mise.toml pins lefthook for the hook test and mise.dev.toml for the
     // hooks; they must agree.
-    let dev_lefthook = read_value(&dev, LEFTHOOK_TOOL_MARKER)?;
-    let lefthook = read_value(&contents, LEFTHOOK_TOOL_MARKER)?;
+    let dev_lefthook = read_pin(&dev, LEFTHOOK_TOOL_MARKER)?;
+    let lefthook = read_pin(&contents, LEFTHOOK_TOOL_MARKER)?;
     if dev_lefthook != lefthook {
         return Err(format!(
             "mise.toml pins lefthook {lefthook} but mise.dev.toml pins {dev_lefthook}"
         ));
     }
     Ok(ToolVersions {
-        minimum_mise: read_value(&contents, MIN_MISE_MARKER)?,
-        rust: read_value(&toolchain, CHANNEL_MARKER)?,
-        nightly: read_value(&contents, NIGHTLY_ENTRY_MARKER)?,
-        stgit: read_value(&test, STGIT_TOOL_MARKER)?,
-        nextest: read_value(&contents, NEXTEST_TOOL_MARKER)?,
+        minimum_mise: read_pin(&contents, MIN_MISE_MARKER)?,
+        rust: read_pin(&toolchain, CHANNEL_MARKER)?,
+        nightly: read_pin(&contents, NIGHTLY_ENTRY_MARKER)?,
+        stgit: read_pin(&test, STGIT_TOOL_MARKER)?,
+        nextest: read_pin(&contents, NEXTEST_TOOL_MARKER)?,
         lefthook,
-        usage: read_value(&contents, USAGE_TOOL_MARKER)?,
-        gh: read_value(&contents, GH_TOOL_MARKER)?,
-        ast_grep: read_value(&contents, AST_GREP_TOOL_MARKER)?,
+        usage: read_pin(&contents, USAGE_TOOL_MARKER)?,
+        gh: read_pin(&contents, GH_TOOL_MARKER)?,
+        ast_grep: read_pin(&contents, AST_GREP_TOOL_MARKER)?,
     })
 }
 
-fn read_value(contents: &str, marker: &str) -> Result<String, String> {
+fn read_pin(contents: &str, marker: &str) -> Result<String, String> {
     let matches = contents
         .lines()
         .filter_map(|line| {
-            let start = line.find(marker)? + marker.len();
-            let end = line[start..].find('"')? + start;
-            Some(line[start..end].to_string())
+            let (_, after) = line.split_once(marker)?;
+            let (value, _) = after.split_once('"')?;
+            Some(value.to_owned())
         })
         .collect::<Vec<_>>();
     match matches.as_slice() {
@@ -164,17 +170,19 @@ fn check_lock(path: &Path, tools: &[(&str, &str)]) -> Result<(), String> {
     let contents = read(path)?;
     for &(tool, expected) in tools {
         let section = if tool.contains(':') {
-            format!("[[tools.\"{tool}\"]]")
+            format!(r#"[[tools."{tool}"]]"#)
         } else {
             format!("[[tools.{tool}]]")
         };
-        let start = contents
-            .find(&section)
+        let (_, remaining) = contents
+            .split_once(&section)
             .ok_or_else(|| format!("{} is missing {section}", path.display()))?;
-        let remaining = &contents[start + section.len()..];
-        // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
-        let end = remaining.find("\n[[tools.").unwrap_or(remaining.len());
-        let actual = read_value(&remaining[..end], "version = \"")?;
+        let body = remaining
+            .lines()
+            .take_while(|line| !line.starts_with("[[tools."))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let actual = read_pin(&body, r#"version = ""#)?;
         if actual != expected {
             return Err(format!(
                 "{} locks {tool} at {actual}, expected {expected}; run `mise lock`",
@@ -187,7 +195,7 @@ fn check_lock(path: &Path, tools: &[(&str, &str)]) -> Result<(), String> {
 
 fn sync_file(
     path: &Path,
-    check: bool,
+    mode: SyncMode,
     transform: impl FnOnce(&str) -> Result<String, String>,
 ) -> Result<(), String> {
     let original =
@@ -196,16 +204,18 @@ fn sync_file(
     if updated == original {
         return Ok(());
     }
-    if check {
-        return Err(format!(
+    match mode {
+        SyncMode::Check => Err(format!(
             "{} does not match mise.toml; run `mise run version:sync`",
             path.display()
-        ));
+        )),
+        SyncMode::Write => {
+            fs::write(path, updated).map_err(|error| format!("write {}: {error}", path.display()))
+        }
     }
-    fs::write(path, updated).map_err(|error| format!("write {}: {error}", path.display()))
 }
 
-fn replace_values(
+fn replace_pins(
     contents: &str,
     marker: &str,
     version: &str,
@@ -214,15 +224,15 @@ fn replace_values(
     let mut count = 0;
     let mut output = String::with_capacity(contents.len());
     for line in contents.split_inclusive('\n') {
-        if let Some(start) = line.find(marker) {
-            let value_start = start + marker.len();
-            let value_end = line[value_start..]
-                .find('"')
-                .map(|offset| value_start + offset)
+        if let Some((prefix, after_marker)) = line.split_once(marker) {
+            let (_, suffix) = after_marker
+                .split_once('"')
                 .ok_or_else(|| format!("unterminated version after marker: {marker}"))?;
-            output.push_str(&line[..value_start]);
+            output.push_str(prefix);
+            output.push_str(marker);
             output.push_str(version);
-            output.push_str(&line[value_end..]);
+            output.push('"');
+            output.push_str(suffix);
             count += 1;
         } else {
             output.push_str(line);
@@ -237,41 +247,4 @@ fn replace_values(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn replaces_only_the_declared_value() {
-        let source = "tool = \"old\"\n";
-        assert_eq!(
-            replace_values(source, "tool = \"", "0.0.2", 1).unwrap(),
-            "tool = \"0.0.2\"\n"
-        );
-    }
-
-    #[test]
-    fn rejects_missing_markers() {
-        assert!(replace_values("other = \"x\"\n", "tool = \"", "0.0.2", 1).is_err());
-    }
-
-    #[test]
-    fn reads_exactly_one_declared_value() {
-        assert_eq!(
-            read_value(
-                "rust = { version = \"expected\", profile = \"minimal\" }\n",
-                RUST_TOOL_MARKER,
-            )
-            .unwrap(),
-            "expected"
-        );
-        assert!(read_value("", RUST_TOOL_MARKER).is_err());
-        assert!(
-            read_value(
-                // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
-                "rust = { version = \"a\" }\nrust = { version = \"b\" }\n",
-                RUST_TOOL_MARKER,
-            )
-            .is_err()
-        );
-    }
-}
+mod tests;
