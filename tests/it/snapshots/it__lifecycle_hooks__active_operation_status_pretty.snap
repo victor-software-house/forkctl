@@ -3,7 +3,7 @@ source: tests/it/lifecycle_hooks.rs
 expression: normalized
 ---
 id	<operation-id>
-command	patchremove
+command	patch_remove
 phase	ready_to_publish
 recovery	forkctl/recovery/<operation-id>
 next	fix what the check reported: restore or remove paths a hook left dirty; the commits are already written, mise run fork publish, which checks again, or discard the operation: mise run fork operation abort --yes

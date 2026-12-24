@@ -542,7 +542,7 @@ fn append_operation(document: Document, result: &OperationStatusResult) -> Docum
             Document::new().fields(
                 Fields::new()
                     .row("id", operation.id.clone())
-                    .row("command", format!("{:?}", operation.command).to_lowercase())
+                    .row("command", operation.command.as_str())
                     .row("phase", operation.phase.clone())
                     .row("recovery", operation.recovery.tag.clone())
                     .row("next", display_list(&operation.next_actions)),
