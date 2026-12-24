@@ -17,13 +17,14 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, fs, iter};
 
+use check::ActivePatchRule;
 use ctl_core::input;
 use serde::de::DeserializeOwned;
 use tempfile::NamedTempFile;
 
 use crate::error::{AppError, AppResult as Result, DomainError, InternalResultExt as _};
 use crate::manifest::{
-    BaseTarget, Manifest, Patch, RecoveryEvidence, SCHEMA, TargetType, Upstream,
+    BaseTarget, Manifest, Patch, RecoveryEvidence, SCHEMA, TargetForm, Upstream,
 };
 use crate::manifest_codec::ManifestFormat;
 use crate::manifest_edit::{ManifestEdit, edit_yaml};
@@ -160,10 +161,10 @@ impl App {
     }
 
     pub(super) fn require_no_active_patch(&self) -> Result<()> {
-        match self.read_active()? {
-            Some(active) => Err(DomainError::active_patch_exists(active.name().to_string()).into()),
-            None => Ok(()),
+        if let Some(active) = self.read_active()? {
+            return Err(DomainError::active_patch_exists(active.name().to_owned()).into());
         }
+        Ok(())
     }
 
     pub(super) fn require_active_patch(&self) -> Result<ActivePatchState> {
@@ -172,10 +173,10 @@ impl App {
     }
 
     pub(super) fn require_no_operation(&self) -> Result<()> {
-        match self.read_operation()? {
-            Some(operation) => Err(DomainError::operation_in_progress(&operation).into()),
-            None => Ok(()),
+        if let Some(operation) = self.read_operation()? {
+            return Err(DomainError::operation_in_progress(&operation).into());
         }
+        Ok(())
     }
 
     pub(super) fn require_operation(&self) -> Result<OperationState> {
@@ -246,19 +247,20 @@ impl App {
         let mut inventory = WorktreeInventory::default();
         let mut fields = status.split('\0').filter(|entry| !entry.is_empty());
         while let Some(entry) = fields.next() {
-            if entry.len() < 4 {
+            let Some((prefix, path)) = entry.split_at_checked(3).filter(|(_, p)| !p.is_empty())
+            else {
                 continue;
-            }
-            let bytes = entry.as_bytes();
-            let x = char::from(bytes[0]);
-            let y = char::from(bytes[1]);
-            let path = entry[3..].to_string();
+            };
+            let &[x, y, _] = prefix.as_bytes() else {
+                continue;
+            };
+            let (x, y, path) = (char::from(x), char::from(y), path.to_owned());
             // Rename and copy entries carry their original path in the
             // following field. Both sides are affected, so both are
             // inventoried; reading the original as its own
             // entry would strip three characters from a real repository path.
             let origin = if matches!(x, 'R' | 'C') || matches!(y, 'R' | 'C') {
-                fields.next().map(str::to_string)
+                fields.next().map(str::to_owned)
             } else {
                 None
             };
@@ -300,31 +302,8 @@ impl App {
         upstream_tracking_ref(&self.manifest()?.upstream)
     }
 
-    pub(super) fn fetch_upstream(&self, quiet: bool) -> Result<()> {
-        fetch_upstream(&self.repo, &self.manifest()?.upstream, quiet)
-    }
-
-    pub(super) fn fetch_target(&self, target: &BaseTarget, quiet: bool) -> Result<()> {
-        let manifest = self.manifest()?;
-        let selector = if target.target_type == TargetType::Tag && target.tag_object.is_some() {
-            target.selector.as_str()
-        } else {
-            target.commit.as_str()
-        };
-        let mut args = vec!["fetch"];
-        if quiet {
-            args.push("--quiet");
-        }
-        args.extend(["--no-tags", manifest.upstream.remote.as_str(), selector]);
-        run(&self.repo, "git", args)?;
-        let resolved = capture(&self.repo, "git", ["rev-parse", "FETCH_HEAD^{commit}"])?;
-        if resolved != target.commit {
-            return Err(AppError::internal_message(format!(
-                "recorded target {} resolves to {resolved}, expected {}",
-                target.selector, target.commit
-            )));
-        }
-        self.verify_target_evidence(target)
+    pub(super) fn fetch_upstream(&self, output: FetchOutput) -> Result<()> {
+        fetch_upstream(&self.repo, &self.manifest()?.upstream, output)
     }
 
     pub(super) fn resolve_target(&self, selector: &str) -> Result<BaseTarget> {
@@ -364,11 +343,11 @@ impl App {
 
     pub(super) fn patches_above(&self, name: &str) -> Result<Vec<String>> {
         let series = self.stg_series()?;
-        let index = series.iter().position(|candidate| candidate == name);
-        match index {
-            Some(index) => Ok(series[index + 1..].to_vec()),
-            None => Ok(Vec::new()),
-        }
+        Ok(series
+            .iter()
+            .position(|candidate| candidate == name)
+            .and_then(|index| series.get(index + 1..))
+            .map_or_default(<[String]>::to_vec))
     }
 
     pub(super) fn stg_series(&self) -> Result<Vec<String>> {
@@ -576,11 +555,11 @@ impl App {
     pub(super) fn check_written_operation(
         &self,
         operation: &OperationState,
-        allow_active: bool,
+        active_patch: ActivePatchRule,
         phase: &str,
         resume: &str,
     ) -> Result<CheckResult> {
-        let error = match self.check_repository(allow_active) {
+        let error = match self.check_repository(active_patch) {
             Ok(check) => return Ok(check),
             Err(error) => error,
         };
@@ -663,7 +642,7 @@ impl App {
                 "unexpected remote ref output: {line}"
             )));
         }
-        Ok(sha.to_string())
+        Ok(sha.to_owned())
     }
 
     /// The SHA of `git_ref` on `remote`, or `None` when the remote has no such
@@ -676,7 +655,7 @@ impl App {
         let output = capture(&self.repo, "git", ["ls-remote", remote, git_ref])?;
         Ok(output.lines().find_map(|line| {
             let (sha, name) = line.split_once(char::is_whitespace)?;
-            (name.trim() == git_ref).then(|| sha.to_string())
+            (name.trim() == git_ref).then(|| sha.to_owned())
         }))
     }
 
@@ -827,23 +806,22 @@ impl App {
         )?
         .split_whitespace()
         .skip(1)
-        .map(str::to_string)
+        .map(str::to_owned)
         .collect::<Vec<_>>();
-        if parents.len() != 2 {
+        let [stack_tip, previous_tip] = parents.as_slice() else {
             return Ok(None);
-        }
+        };
         let bridge_tree = capture(
             &self.repo,
             "git",
             ["rev-parse", &format!("{revision}^{{tree}}")],
         )?;
-        let stack_tip = &parents[0];
         let stack_tree = capture(
             &self.repo,
             "git",
             ["rev-parse", &format!("{stack_tip}^{{tree}}")],
         )?;
-        Ok((stack_tree == bridge_tree).then(|| (stack_tip.clone(), parents[1].clone())))
+        Ok((stack_tree == bridge_tree).then(|| (stack_tip.clone(), previous_tip.clone())))
     }
 
     pub(super) fn normalize_append_bridge_head(&self) -> Result<Option<String>> {
@@ -1010,11 +988,17 @@ pub(super) fn upstream_tracking_ref(upstream: &Upstream) -> Result<String> {
     Ok(format!("refs/remotes/{}/{branch}", upstream.remote))
 }
 
-pub(super) fn fetch_upstream(repo: &Path, upstream: &Upstream, quiet: bool) -> Result<()> {
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub(super) enum FetchOutput {
+    Default,
+    Quiet,
+}
+
+pub(super) fn fetch_upstream(repo: &Path, upstream: &Upstream, output: FetchOutput) -> Result<()> {
     let destination = upstream_tracking_ref(upstream)?;
     let refspec = format!("+{}:{destination}", upstream.fetch_ref);
     let mut args = vec!["fetch"];
-    if quiet {
+    if output == FetchOutput::Quiet {
         args.push("--quiet");
     }
     args.extend(["--no-tags", upstream.remote.as_str(), refspec.as_str()]);
@@ -1025,12 +1009,12 @@ pub(super) fn resolve_target(repo: &Path, remote: &str, selector: &str) -> Resul
     if selector.trim().is_empty() {
         return Err(DomainError::invalid_request("target is required").into());
     }
-    let target_type = if manifest::is_full_sha(selector) {
-        TargetType::Commit
+    let form = if manifest::is_full_sha(selector) {
+        TargetForm::Commit
     } else if selector.starts_with("refs/heads/") {
-        TargetType::Branch
+        TargetForm::Branch
     } else if selector.starts_with("refs/tags/") {
-        TargetType::Tag
+        TargetForm::Tag
     } else {
         return Err(DomainError::invalid_request(
             "target must be a full refs/heads ref, refs/tags ref, or commit SHA",
@@ -1038,26 +1022,22 @@ pub(super) fn resolve_target(repo: &Path, remote: &str, selector: &str) -> Resul
         .into());
     };
     run(repo, "git", ["fetch", "--no-tags", remote, selector])?;
-    let commit = capture(repo, "git", ["rev-parse", "FETCH_HEAD^{commit}"])?;
-    let tag_object = if target_type == TargetType::Tag {
+    let resolved = capture(repo, "git", ["rev-parse", "FETCH_HEAD^{commit}"])?;
+    let tag_object = if form == TargetForm::Tag {
         let line = capture(repo, "git", ["ls-remote", "--exit-code", remote, selector])?;
         let object = line
             .split_whitespace()
             .next()
             .ok_or_else(|| AppError::internal_message("remote tag output has no object"))?
-            .to_string();
+            .to_owned();
         (capture(repo, "git", ["cat-file", "-t", &object])? == "tag").then_some(object)
     } else {
         None
     };
     let target = BaseTarget {
-        target_type,
-        selector: if target_type == TargetType::Commit {
-            commit.clone()
-        } else {
-            selector.to_string()
-        },
-        commit,
+        form,
+        selector: if form == TargetForm::Commit { resolved.clone() } else { selector.to_owned() },
+        commit: resolved,
         tag_object,
     };
     target.validate().internal("validate resolved target")?;
@@ -1174,7 +1154,7 @@ fn restore_workspace_bootstrap(repo: &Path) {
         let dest = repo.join(name);
         let src = dir.join(name);
         if !dest.exists() && src.is_file() && fs::copy(&src, &dest).is_ok() {
-            restored.push((*name).to_string());
+            restored.push((*name).to_owned());
         }
     }
     if !restored.is_empty() {
@@ -1205,6 +1185,6 @@ fn nonempty_lines(value: &str) -> Vec<String> {
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
-        .map(str::to_string)
+        .map(str::to_owned)
         .collect()
 }

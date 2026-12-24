@@ -6,6 +6,7 @@ rust-version.workspace = true
 description = "Control audited StGit downstream patch stacks"
 license = "MIT"
 repository = "https://github.com/victor-software-house/forkctl"
+autotests = false
 keywords = ["git", "stgit", "fork", "patches", "cli"]
 categories = ["command-line-utilities", "development-tools"]
 
@@ -34,11 +35,17 @@ missing_debug_implementations = "deny"
 unreachable_pub = "deny"
 rust_2018_idioms = { level = "deny", priority = -1 }
 ambiguous_negative_literals = "deny"
+explicit_outlives_requirements = "deny"
+macro_use_extern_crate = "deny"
+meta_variable_misuse = "deny"
 redundant_imports = "deny"
 redundant_lifetimes = "deny"
+trivial_casts = "deny"
 trivial_numeric_casts = "deny"
+unused_extern_crates = "deny"
 unused_import_braces = "deny"
 unused_lifetimes = "deny"
+unused_macro_rules = "deny"
 unused_qualifications = "deny"
 
 [workspace.lints.rustdoc]
@@ -76,50 +83,101 @@ todo = "deny"
 unimplemented = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
+
+panic = "deny"
+unreachable = "deny"
+exit = "deny"
+mem_forget = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
 disallowed_macros = "deny"
 wildcard_enum_match_arm = "deny"
 match_wildcard_for_single_variants = "deny"
+rest_pattern_accessible_field = "deny"
+unnecessary_rest_pattern = "deny"
 allow_attributes = "deny"
 allow_attributes_without_reason = "deny"
-# A function that returns Result reports failure through it instead of a panic.
 panic_in_result_fn = "deny"
-# Catch clones whose source is unused.
+missing_assert_message = "deny"
+assertions_on_result_states = "deny"
+unused_result_ok = "deny"
+empty_drop = "deny"
+renamed_function_params = "deny"
+if_then_some_else_none = "deny"
+option_if_let_else = "deny"
+branches_sharing_code = "deny"
+use_self = "deny"
+fallible_impl_from = "deny"
 redundant_clone = "deny"
-# TODO(FRK-045): enable the remaining template v0.0.175 Clippy denials
-# (panic, rest_pattern_accessible_field, unnecessary_rest_pattern,
-# missing_assert_message, assertions_on_result_states, unused_result_ok,
-# empty_drop, renamed_function_params, if_then_some_else_none,
-# option_if_let_else, branches_sharing_code, needless_collect,
-# unnecessary_safety_comment, unnecessary_safety_doc).
-# map_err(|_| ...) drops the cause; wrap it as a source instead. A site whose
-# error has no cause to keep adds #[expect(clippy::map_err_ignore, reason = "...")].
+needless_collect = "deny"
 map_err_ignore = "deny"
-# `format!` or `push_str` instead of `+` on a String.
 string_add = "deny"
-# From and TryFrom instead of as, which can truncate or wrap without a warning.
-# A site that truly needs as adds #[expect(clippy::as_conversions, reason = "...")].
+str_to_string = "deny"
 as_conversions = "deny"
-# Rc<str> and Rc<[T]> instead of Rc<String> or Rc<Vec<T>>.
 rc_buffer = "deny"
-# Rc::clone(&x), so a cheap pointer clone reads apart from a deep copy.
+rc_mutex = "deny"
 clone_on_ref_ptr = "deny"
-# Every unsafe block has a `// SAFETY:` comment and one unsafe call.
 undocumented_unsafe_blocks = "deny"
 multiple_unsafe_ops_per_block = "deny"
-# foo.rs beside foo/, never foo/mod.rs. The Rust Book calls foo.rs the
-# idiomatic path and mod.rs the older style (ch07-05, "Alternate File Paths").
-# Many files named mod.rs blur together in an editor.
+unnecessary_safety_comment = "deny"
+unnecessary_safety_doc = "deny"
 mod_module_files = "deny"
-# An item from another module comes in through `use`, and the code names it
-# by its last segment, or a function by its module: `fs::read`, never
-# `std::fs::read` inline. The default limit is two segments.
 absolute_paths = "deny"
+iter_over_hash_type = "deny"
+non_zero_suggestions = "deny"
+redundant_test_prefix = "deny"
+suspicious_xor_used_as_pow = "deny"
+mixed_read_write_in_expression = "deny"
+mutex_atomic = "deny"
+mutex_integer = "deny"
+verbose_file_reads = "deny"
+pathbuf_init_then_push = "deny"
+deref_by_slicing = "deny"
+unnecessary_self_imports = "deny"
+infinite_loop = "deny"
+precedence_bits = "deny"
+try_err = "deny"
+lossy_float_literal = "deny"
+float_cmp_const = "deny"
+fn_to_numeric_cast_any = "deny"
+or_fun_call = "deny"
+unused_peekable = "deny"
+iter_on_single_items = "deny"
+collection_is_never_read = "deny"
+debug_assert_with_mut_call = "deny"
+clear_with_drain = "deny"
+iter_on_empty_collections = "deny"
+iter_with_drain = "deny"
+path_buf_push_overwrite = "deny"
+read_zero_byte_vec = "deny"
+set_contains_or_insert = "deny"
+significant_drop_in_scrutinee = "deny"
+significant_drop_tightening = "deny"
+derive_partial_eq_without_eq = "deny"
+equatable_if_let = "deny"
+future_not_send = "deny"
+non_send_fields_in_send_ty = "deny"
+large_stack_frames = "deny"
+literal_string_with_formatting_args = "deny"
+needless_pass_by_ref_mut = "deny"
+search_is_some = "deny"
+string_lit_as_bytes = "deny"
+trait_duplication_in_bounds = "deny"
+type_repetition_in_bounds = "deny"
+transmute_undefined_repr = "deny"
+uninhabited_references = "deny"
+unused_rounding = "deny"
+while_float = "deny"
+as_ptr_cast_mut = "deny"
+coerce_container_to_any = "deny"
+tuple_array_conversions = "deny"
+imprecise_flops = "deny"
+suboptimal_flops = "deny"
 # Duplicate versions come from transitive dependencies the crate does not
 # control; cargo-deny fails on them (`bans.multiple-versions`).
 multiple_crate_versions = "allow"
 # forkctl's own, beyond the template.
 cognitive_complexity = "deny"
-needless_pass_by_ref_mut = "deny"
 
 # Compile insta and its diff engine with optimizations in debug tests so
 # snapshot diffs stay fast. Cargo ignores dependency profiles for consumers.
@@ -141,10 +199,15 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = "symbols"
+overflow-checks = true
 
 # Line tables keep backtraces readable at a fraction of full debug info.
 [profile.dev]
 debug = "line-tables-only"
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
 
 [dependencies]
 anyhow = "=1.0.105"
@@ -164,7 +227,7 @@ clap = { version = "=4.6.10", default-features = false, features = [
   "error-context",
 ] }
 clap_complete = { version = "=4.6.11", features = ["unstable-dynamic"] }
-ctl-core = { version = "=0.9.0-rc.12", default-features = false, features = [
+ctl-core = { version = "=0.9.0-rc.13", default-features = false, features = [
   "app",
   "describe",
   "forge-blocking",
@@ -199,7 +262,10 @@ yamled = "=0.0.15"
 mimalloc = { version = "=0.1.52", default-features = false }
 
 [dev-dependencies]
-ctl-core = { version = "=0.9.0-rc.12", default-features = false, features = [
+ctl-core = { version = "=0.9.0-rc.13", default-features = false, features = [
   "app",
+  "fixture",
 ] }
+indoc = "=2.0.9"
 insta = { version = "=1.48.0", features = ["json", "filters"] }
+rstest = { version = "=0.29.1", default-features = false }

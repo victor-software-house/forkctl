@@ -1,12 +1,15 @@
-use std::fs;
+use std::collections::HashSet;
+use std::path::Path;
+use std::result::Result as StdResult;
+use std::{fs, io};
 
 use super::App;
 use crate::error::{AppError, AppResult as Result, DomainError, InternalResultExt as _};
 use crate::ledger;
-use crate::manifest::{HistoryEvent, Patch};
+use crate::manifest::{self, HistoryEvent, Manifest, Patch, RecoveryEvidence, RequiredText};
 use crate::process::{capture, run};
 use crate::protocol::{CheckArgs, CheckResult, CheckScope};
-use crate::state::ActivePatchState;
+use crate::state::{ActivePatchState, OperationState};
 
 macro_rules! ensure_check {
     ($condition:expr, $($message:tt)*) => {
@@ -16,6 +19,18 @@ macro_rules! ensure_check {
     };
 }
 
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub(crate) enum ActivePatchRule {
+    Forbid,
+    Allow,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+enum OperationCheck {
+    Include,
+    Skip,
+}
+
 impl App {
     pub(crate) fn check(&self, args: &CheckArgs) -> Result<CheckResult> {
         let result = match args.scope {
@@ -23,36 +38,44 @@ impl App {
                 if args.patch.is_some() {
                     return Err(DomainError::invalid_request("--patch requires --staged").into());
                 }
-                self.check_repository(false)
+                self.check_repository(ActivePatchRule::Forbid)
             }
             CheckScope::Staged => self.check_staged(args.patch.as_deref()),
         };
         // A check that cannot read what it inspects is a failed check, not an
         // internal crash.
         result.map_err(|error| match error {
-            AppError::Domain { .. } => error,
+            AppError::Domain {
+                error: _,
+                causes: _,
+            } => error,
             AppError::Internal(internal) => DomainError::check_failed(internal.to_string()).into(),
         })
     }
 
-    pub(super) fn check_repository(&self, allow_active: bool) -> Result<CheckResult> {
-        self.check_repository_state(allow_active, true)
+    pub(super) fn check_repository(&self, active_patch: ActivePatchRule) -> Result<CheckResult> {
+        self.check_repository_state(active_patch, OperationCheck::Include)
     }
 
-    pub(super) fn check_restored_repository(&self, allow_active: bool) -> Result<CheckResult> {
-        self.check_repository_state(allow_active, false)
+    pub(super) fn check_restored_repository(
+        &self,
+        active_patch: ActivePatchRule,
+    ) -> Result<CheckResult> {
+        self.check_repository_state(active_patch, OperationCheck::Skip)
     }
 
     fn check_repository_state(
         &self,
-        allow_active: bool,
-        check_current_operation: bool,
+        active_patch: ActivePatchRule,
+        operation_check: OperationCheck,
     ) -> Result<CheckResult> {
         self.require_clean()?;
         self.require_declared_branch()?;
         let manifest = self.manifest()?;
-        if !allow_active && let Some(active) = self.read_active()? {
-            return Err(DomainError::active_patch_exists(active.name().to_string()).into());
+        if active_patch == ActivePatchRule::Forbid
+            && let Some(active) = self.read_active()?
+        {
+            return Err(DomainError::active_patch_exists(active.name().to_owned()).into());
         }
         self.check_remotes()?;
         for revision in [
@@ -125,7 +148,9 @@ impl App {
             reconstructed_tree == expected_tree,
             "exported patches reconstruct {reconstructed_tree}, expected {expected_tree}"
         );
-        if check_current_operation && let Some(operation) = self.read_operation()? {
+        if operation_check == OperationCheck::Include
+            && let Some(operation) = self.read_operation()?
+        {
             self.check_operation(&operation)?;
         }
         Ok(CheckResult {
@@ -149,7 +174,7 @@ impl App {
             return Ok(CheckResult {
                 scope: CheckScope::Staged,
                 ok: true,
-                patch: requested.map(str::to_string),
+                patch: requested.map(str::to_owned),
                 checked_paths: Vec::new(),
                 rejected_paths: Vec::new(),
                 findings: Vec::new(),
@@ -188,11 +213,11 @@ impl App {
     pub(super) fn resolve_patch(&self, requested: Option<&str>) -> Result<(String, Patch)> {
         let active = self.read_active()?;
         let name = if let Some(name) = requested {
-            name.to_string()
+            name.to_owned()
         } else {
             active
                 .as_ref()
-                .map(|active| active.name().to_string())
+                .map(|active| active.name().to_owned())
                 .ok_or_else(DomainError::active_patch_required)?
         };
         let patch = match active {
@@ -205,7 +230,7 @@ impl App {
                     self.read_active()
                         .ok()
                         .flatten()
-                        .map(|active| active.name().to_string()),
+                        .map(|active| active.name().to_owned()),
                 )
             })?,
         };
@@ -293,7 +318,7 @@ impl App {
         }
         // Only the keys the patch declares are compared, so a trailer a hook
         // or signing tool adds under another key never fails the check.
-        for (key, expected) in patch.trailer_values() {
+        for (key, expected) in patch.grouped_trailers() {
             let actual = self.commit_trailer(commit, key)?;
             let actual = actual.lines().collect::<Vec<_>>();
             ensure_check!(
@@ -382,7 +407,7 @@ impl App {
                     path.strip_prefix(&self.repo)
                         .map(|path| path.to_string_lossy().into_owned())
                 })
-                .collect::<result::Result<Vec<_>, _>>()
+                .collect::<StdResult<Vec<_>, _>>()
                 .internal(format!("make exports relative to {}", self.repo.display()))?
         } else {
             Vec::new()
@@ -445,7 +470,10 @@ impl App {
                     }
                 }
                 HistoryEvent::PatchRemoved { record }
-                | HistoryEvent::PatchEnabled { record, .. } => {
+                | HistoryEvent::PatchEnabled {
+                    record,
+                    recovery: _,
+                } => {
                     self.check_historical_patch(&record.patch, &record.commit)?;
                 }
             }
@@ -571,11 +599,3 @@ impl App {
         Ok(())
     }
 }
-
-use std::collections::HashSet;
-use std::path::Path;
-use std::{io, result};
-
-use crate::manifest;
-use crate::manifest::{Manifest, RecoveryEvidence, RequiredText};
-use crate::state::OperationState;

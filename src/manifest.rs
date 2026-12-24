@@ -81,8 +81,8 @@ fn skip_rewrite_mode(mode: &PublishMode) -> bool {
 }
 
 impl fmt::Display for PublishMode {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
             Self::Rewrite => "rewrite",
             Self::Append => "append",
             Self::Propose => "propose",
@@ -117,7 +117,7 @@ pub(crate) struct Documents {
 #[serde(deny_unknown_fields)]
 pub(crate) struct BaseTarget {
     #[serde(rename = "type")]
-    pub target_type: TargetType,
+    pub form: TargetForm,
     pub selector: String,
     pub commit: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -126,7 +126,7 @@ pub(crate) struct BaseTarget {
 
 #[derive(Debug, Clone, Copy, Deserialize, Eq, PartialEq, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub(crate) enum TargetType {
+pub(crate) enum TargetForm {
     Commit,
     Branch,
     Tag,
@@ -161,16 +161,15 @@ pub(crate) struct Patch {
 pub(crate) const MANAGED_TRAILER_KEYS: [&str; 3] =
     ["Downstream-Reason", "Upstream-Status", "Drop-When"];
 
-/// One extra `Key: value` trailer of a patch commit, such as
-/// `Co-authored-by`.
+/// One extra `Key: value` trailer of a patch commit, such as `Co-authored-by`.
 ///
-/// A key may repeat with different values, so a patch can credit several
-/// co-authors.
+/// A key may repeat with different values to credit several co-authors.
 #[derive(Debug, Clone, Deserialize, Eq, PartialEq, schemars::JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Trailer {
     pub key: String,
-    pub value: String,
+    #[serde(rename = "value")]
+    pub text: String,
 }
 
 /// One command that must succeed for the declaring patch to still hold.
@@ -275,18 +274,18 @@ pub(crate) struct RequiredText {
 
 impl Manifest {
     pub(crate) fn recovery_evidence(&self) -> Vec<&RecoveryEvidence> {
-        let mut recoveries = self
-            .disabled_patches
-            .iter()
-            .map(|record| &record.recovery)
-            .collect::<Vec<_>>();
+        let mut recoveries: Vec<_> = self.disabled_patches.iter().map(|r| &r.recovery).collect();
         for event in &self.history {
             match event {
-                HistoryEvent::Rebase { recovery, .. } => recoveries.push(recovery),
+                HistoryEvent::Rebase {
+                    target: _,
+                    recovery,
+                    dropped: _,
+                    path_changes: _,
+                } => recoveries.push(recovery),
                 HistoryEvent::PatchRemoved { record } => recoveries.push(&record.recovery),
                 HistoryEvent::PatchEnabled { record, recovery } => {
-                    recoveries.push(&record.recovery);
-                    recoveries.push(recovery);
+                    recoveries.extend([&record.recovery, recovery]);
                 }
             }
         }
@@ -639,8 +638,8 @@ impl BaseTarget {
             is_full_sha(&self.commit),
             "target commit must be a full SHA"
         );
-        match self.target_type {
-            TargetType::Commit => {
+        match self.form {
+            TargetForm::Commit => {
                 ensure!(
                     self.selector == self.commit,
                     "commit selector must equal target commit"
@@ -650,7 +649,7 @@ impl BaseTarget {
                     "commit target cannot have tag_object"
                 );
             }
-            TargetType::Branch => {
+            TargetForm::Branch => {
                 ensure!(
                     self.selector.starts_with("refs/heads/"),
                     "branch selector must be a full refs/heads ref"
@@ -660,7 +659,7 @@ impl BaseTarget {
                     "branch target cannot have tag_object"
                 );
             }
-            TargetType::Tag => {
+            TargetForm::Tag => {
                 ensure!(
                     self.selector.starts_with("refs/tags/"),
                     "tag selector must be a full refs/tags ref"
@@ -729,16 +728,16 @@ impl Patch {
                 self.name
             );
             ensure!(
-                valid_metadata(&trailer.value),
+                valid_metadata(&trailer.text),
                 "trailer {} in patch {} must declare a one-line value",
                 trailer.key,
                 self.name
             );
             ensure!(
-                pairs.insert((trailer.key.to_ascii_lowercase(), trailer.value.as_str())),
+                pairs.insert((trailer.key.to_ascii_lowercase(), trailer.text.as_str())),
                 "duplicate trailer {}: {} in patch {}",
                 trailer.key,
-                trailer.value,
+                trailer.text,
                 self.name
             );
         }
@@ -806,16 +805,16 @@ impl Patch {
     /// its values in manifest order.
     ///
     /// Keys are grouped without regard to ASCII case, as Git matches them.
-    pub(crate) fn trailer_values(&self) -> Vec<(&str, Vec<&str>)> {
+    pub(crate) fn grouped_trailers(&self) -> Vec<(&str, Vec<&str>)> {
         let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
         for trailer in &self.trailers {
             if let Some((_, values)) = groups
                 .iter_mut()
                 .find(|(key, _)| key.eq_ignore_ascii_case(&trailer.key))
             {
-                values.push(&trailer.value);
+                values.push(&trailer.text);
             } else {
-                groups.push((&trailer.key, vec![&trailer.value]));
+                groups.push((&trailer.key, vec![&trailer.text]));
             }
         }
         groups
@@ -828,7 +827,7 @@ impl Patch {
             .chain(
                 self.trailers
                     .iter()
-                    .map(|trailer| (trailer.key.as_str(), trailer.value.as_str())),
+                    .map(|trailer| (trailer.key.as_str(), trailer.text.as_str())),
             )
             .map(|(key, value)| format!("{key}: {value}"))
             .collect::<Vec<_>>()
@@ -921,6 +920,9 @@ fn build_glob(pattern: &str) -> Result<globset::Glob, globset::Error> {
 #[cfg(test)]
 // ast-grep-ignore: inline-test-module -- TODO(FRK-045)
 mod tests {
+    use indoc::indoc;
+    use rstest::rstest;
+
     use super::*;
 
     fn manifest() -> Manifest {
@@ -940,7 +942,7 @@ mod tests {
             },
             base: Base {
                 target: BaseTarget {
-                    target_type: TargetType::Commit,
+                    form: TargetForm::Commit,
                     selector: commit.clone(),
                     commit: commit.clone(),
                     tag_object: None,
@@ -975,10 +977,8 @@ mod tests {
 
     #[test]
     fn accepts_tooling_only_stack() {
-        let directory = tempfile::tempdir().unwrap();
-        manifest()
-            .validate(directory.path(), &directory.path().join("fork.yaml"))
-            .unwrap();
+        let repo = Path::new("/repo");
+        manifest().validate(repo, &repo.join("fork.yaml")).unwrap();
     }
 
     #[test]
@@ -1000,13 +1000,13 @@ mod tests {
 
     #[test]
     fn rejects_source_after_tooling() {
-        let directory = tempfile::tempdir().unwrap();
+        let repo = Path::new("/repo");
         let mut value = manifest();
         value.patches.push(source_patch());
+        let error = value.validate(repo, &repo.join("fork.yaml")).unwrap_err();
         assert!(
-            value
-                .validate(directory.path(), &directory.path().join("fork.yaml"))
-                .is_err()
+            error.to_string().contains("appears after tooling"),
+            "{error}"
         );
     }
 
@@ -1023,10 +1023,10 @@ mod tests {
         }
     }
 
-    fn trailer(key: &str, value: &str) -> Trailer {
+    fn trailer(key: &str, text: &str) -> Trailer {
         Trailer {
             key: key.into(),
-            value: value.into(),
+            text: text.into(),
         }
     }
 
@@ -1061,7 +1061,7 @@ mod tests {
             .concat()
         );
         assert_eq!(
-            patch.trailer_values(),
+            patch.grouped_trailers(),
             [
                 (
                     "Co-authored-by",
@@ -1072,38 +1072,44 @@ mod tests {
         );
     }
 
+    const ADA: &str = "Ada <ada@example.com>";
+    const MULTILINE_AUTHOR: &str = indoc! {"
+        Ada
+        Grace
+    "};
+
+    #[rstest]
+    #[case::managed_drop_when(&[("drop-when", "never")], "written from the patch metadata")]
+    #[case::managed_downstream_reason(&[("DOWNSTREAM-REASON", "other")], "written from the patch metadata")]
+    #[case::managed_upstream_status(&[("Upstream-Status", "submitted")], "written from the patch metadata")]
+    #[case::space_in_key(&[("Co authored by", ADA)], "invalid trailer key")]
+    #[case::colon_in_key(&[("Co-authored-by:", ADA)], "invalid trailer key")]
+    #[case::digit_prefix_key(&[("1-author", ADA)], "invalid trailer key")]
+    #[case::hyphen_prefix_key(&[("-author", ADA)], "invalid trailer key")]
+    #[case::empty_key(&[("", ADA)], "invalid trailer key")]
+    #[case::empty_text(&[("Co-authored-by", "")], "must declare a one-line value")]
+    #[case::whitespace_text(&[("Co-authored-by", " ")], "must declare a one-line value")]
+    #[case::multiline_text(&[("Co-authored-by", MULTILINE_AUTHOR)], "must declare a one-line value")]
+    #[case::exact_duplicate(&[("Co-authored-by", ADA), ("Co-authored-by", ADA)], "duplicate trailer")]
+    #[case::case_insensitive_duplicate(&[("Co-authored-by", ADA), ("co-authored-by", ADA)], "duplicate trailer")]
+    fn rejects_invalid_trailers(#[case] entries: &[(&str, &str)], #[case] expected: &str) {
+        let mut patch = source_patch();
+        patch.trailers = entries
+            .iter()
+            .map(|(key, text)| trailer(key, text))
+            .collect();
+        let error = patch.validate().unwrap_err();
+        assert!(
+            error.to_string().contains(expected),
+            "expected {expected:?} for {entries:?}, got {error}"
+        );
+    }
+
     #[test]
-    fn rejects_invalid_trailers() {
-        let ada = "Ada <ada@example.com>";
-        for trailers in [
-            vec![trailer("drop-when", "never")],
-            vec![trailer("DOWNSTREAM-REASON", "other")],
-            vec![trailer("Upstream-Status", "submitted")],
-            vec![trailer("Co authored by", ada)],
-            vec![trailer("Co-authored-by:", ada)],
-            vec![trailer("1-author", ada)],
-            vec![trailer("-author", ada)],
-            vec![trailer("", ada)],
-            vec![trailer("Co-authored-by", "")],
-            vec![trailer("Co-authored-by", " ")],
-            // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
-            vec![trailer("Co-authored-by", "Ada\nGrace")],
-            vec![
-                trailer("Co-authored-by", ada),
-                trailer("Co-authored-by", ada),
-            ],
-            vec![
-                trailer("Co-authored-by", ada),
-                trailer("co-authored-by", ada),
-            ],
-        ] {
-            let mut patch = source_patch();
-            patch.trailers.clone_from(&trailers);
-            assert!(patch.validate().is_err(), "accepted {trailers:?}");
-        }
+    fn accepts_distinct_repeated_trailer_keys() {
         let mut patch = source_patch();
         patch.trailers = vec![
-            trailer("Co-authored-by", ada),
+            trailer("Co-authored-by", ADA),
             trailer("Co-authored-by", "Grace <grace@example.com>"),
         ];
         patch.validate().unwrap();

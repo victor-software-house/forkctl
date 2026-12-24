@@ -1,0 +1,42 @@
+---
+source: tests/it/api.rs
+assertion_line: 33
+expression: "serde_json::json!({\n    \"contracts\": &manifest_defs[\"Contracts\"], \"check_stage\":\n    &manifest_defs[\"CheckStage\"],\n})"
+---
+{
+  "check_stage": {
+    "description": "Which applied tree a check observes.",
+    "oneOf": [
+      {
+        "const": "stack",
+        "description": "The complete applied stack, in a disposable clone with no origin remote.",
+        "type": "string"
+      },
+      {
+        "const": "patch",
+        "description": "The declaring patch's own commit, in a disposable clone with no origin\nremote.",
+        "type": "string"
+      }
+    ]
+  },
+  "contracts": {
+    "additionalProperties": false,
+    "properties": {
+      "allow_base": {
+        "default": [],
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "required_text": {
+        "default": [],
+        "items": {
+          "$ref": "#/$defs/RequiredText"
+        },
+        "type": "array"
+      }
+    },
+    "type": "object"
+  }
+}

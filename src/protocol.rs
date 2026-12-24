@@ -482,8 +482,8 @@ pub(crate) enum ApiErrorCode {
 }
 
 impl fmt::Display for ApiErrorCode {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
             Self::InvalidRequest => "invalid_request",
             Self::UnsupportedProtocol => "unsupported_protocol",
             Self::RepositoryNotFound => "repository_not_found",
@@ -773,7 +773,7 @@ impl ApiResponse {
     pub(crate) fn success(command: &str, mode: ExecutionMode, outcome: Outcome) -> Self {
         Self::Success {
             protocol_version: PROTOCOL_VERSION,
-            command: command.to_string(),
+            command: command.to_owned(),
             mode,
             operation_id: outcome.operation_id,
             result: Box::new(outcome.result),
@@ -784,7 +784,7 @@ impl ApiResponse {
     pub(crate) fn error(command: &str, mode: ExecutionMode, error: ApiError) -> Self {
         Self::Error {
             protocol_version: PROTOCOL_VERSION,
-            command: command.to_string(),
+            command: command.to_owned(),
             mode,
             error,
         }

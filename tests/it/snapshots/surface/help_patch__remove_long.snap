@@ -1,0 +1,66 @@
+---
+source: tests/it/surface.rs
+assertion_line: 111
+expression: __ctl_rendered
+---
+Usage: forkctl patch remove [OPTIONS] --reason <REASON> <NAME>
+
+Permanently remove a patch while preserving recovery evidence
+
+Arguments
+┌──┬──────┬──┬────────────┐
+│  ┆ NAME ┆  ┆ Patch name │
+└──┴──────┴──┴────────────┘
+
+Audit
+┌────┬──────────┬────────┬─────────────────────────────────────────────────────┐
+│ -r ┆ --reason ┆ REASON ┆ Auditable operator reason for this transition [env: │
+│    ┆          ┆        ┆ FORKCTL_REASON]                                     │
+└────┴──────────┴────────┴─────────────────────────────────────────────────────┘
+
+Execution
+┌────┬───────────┬──┬──────────────────────────────────────────────────┐
+│ -n ┆ --dry-run ┆  ┆ Validate and print the plan. Write nothing [env: │
+│    ┆           ┆  ┆ FORKCTL_DRY_RUN]                                 │
+└────┴───────────┴──┴──────────────────────────────────────────────────┘
+
+Output
+┌────┬────────────┬────────────────────────────────┬───────────────────────────┐
+│ -m ┆ --manifest ┆ MANIFEST                       ┆ Manifest path; defaults   │
+│    ┆            ┆                                ┆ to `patches/fork.yaml`    │
+│    ┆            ┆                                ┆ [env: FORKCTL_MANIFEST]   │
+│ -f ┆ --format   ┆ [pretty|json|tsv|csv|markdown] ┆ Output representation     │
+│    ┆            ┆                                ┆ [env: FORKCTL_FORMAT]     │
+│ -c ┆ --color    ┆ [auto|always|never]            ┆ Pretty-output colour      │
+│    ┆            ┆                                ┆ policy. JSON never        │
+│    ┆            ┆                                ┆ contains ANSI [default:   │
+│    ┆            ┆                                ┆ auto] [env:               │
+│    ┆            ┆                                ┆ FORKCTL_COLOR]            │
+│    ┆ --no-color ┆                                ┆ Force colourless pretty   │
+│    ┆            ┆                                ┆ output. Wins over         │
+│    ┆            ┆                                ┆ `--color`                 │
+│ -q ┆ --quiet    ┆                                ┆ Suppress successful       │
+│    ┆            ┆                                ┆ pretty output [env:       │
+│    ┆            ┆                                ┆ FORKCTL_QUIET]            │
+│    ┆ --stream   ┆                                ┆ Write each record when    │
+│    ┆            ┆                                ┆ the command produces it   │
+│    ┆            ┆                                ┆ [env: FORKCTL_STREAM]     │
+│    ┆ --json     ┆                                ┆ Shorthand for `--format   │
+│    ┆            ┆                                ┆ json` [env: FORKCTL_JSON] │
+└────┴────────────┴────────────────────────────────┴───────────────────────────┘
+
+Input
+┌──┬────────────────┬────────────────────────┬─────────────────────────────────┐
+│  ┆ --input        ┆ FILE                   ┆ Fill this command's arguments   │
+│  ┆                ┆                        ┆ from a document; `-` reads      │
+│  ┆                ┆                        ┆ stdin [env: FORKCTL_INPUT]      │
+│  ┆ --input-format ┆ [toml|yaml|jsonc|json] ┆ The document's format, which    │
+│  ┆                ┆                        ┆ stdin needs; a file's extension │
+│  ┆                ┆                        ┆ names it otherwise [env:        │
+│  ┆                ┆                        ┆ FORKCTL_INPUT_FORMAT]           │
+└──┴────────────────┴────────────────────────┴─────────────────────────────────┘
+
+Help
+┌────┬────────┬──┬──────────────────────────────────────┐
+│ -h ┆ --help ┆  ┆ Print help (see a summary with '-h') │
+└────┴────────┴──┴──────────────────────────────────────┘

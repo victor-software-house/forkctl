@@ -1,5 +1,5 @@
 use std::ffi::{OsStr, OsString};
-use std::io::{self, Read, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
@@ -11,8 +11,14 @@ use crate::error::{AppError, AppResult, DomainError, InternalResultExt as _};
 static GIT_LOCAL_ENV: OnceLock<Vec<OsString>> = OnceLock::new();
 static STREAM_OPERATOR: AtomicBool = AtomicBool::new(false);
 
-pub(crate) fn set_stream_operator_output(enabled: bool) {
-    STREAM_OPERATOR.store(enabled, Ordering::Relaxed);
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub(crate) enum OperatorOutput {
+    Buffered,
+    Streamed,
+}
+
+pub(crate) fn set_stream_operator_output(mode: OperatorOutput) {
+    STREAM_OPERATOR.store(mode == OperatorOutput::Streamed, Ordering::Relaxed);
 }
 
 pub(crate) fn command(dir: &Path, program: &str) -> Command {
@@ -33,7 +39,7 @@ where
     Ok(String::from_utf8(output.stdout)
         .internal(format!("decode {program} output as UTF-8"))?
         .trim()
-        .to_string())
+        .to_owned())
 }
 
 pub(crate) fn output<I, S>(dir: &Path, program: &str, args: I) -> AppResult<Output>
@@ -156,11 +162,13 @@ fn tee_stderr(mut reader: impl Read) -> Vec<u8> {
         match reader.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => {
-                collected.extend_from_slice(&buf[..n]);
-                let _ = sink.write_all(&buf[..n]);
-                let _ = sink.flush();
+                if let Some(chunk) = buf.get(..n) {
+                    collected.extend_from_slice(chunk);
+                    let _ = sink.write_all(chunk);
+                    let _ = sink.flush();
+                }
             }
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
             Err(_) => break,
         }
     }
@@ -227,14 +235,14 @@ mod tests {
     use std::env;
     use std::sync::Mutex;
 
-    use super::{run, run_operator, set_stream_operator_output};
+    use super::{OperatorOutput, run, run_operator, set_stream_operator_output};
 
     static STREAM_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn run_operator_buffers_when_streaming_is_off() {
         let _guard = STREAM_LOCK.lock().unwrap();
-        set_stream_operator_output(false);
+        set_stream_operator_output(OperatorOutput::Buffered);
         let err = run_operator(
             &env::temp_dir(),
             "sh",

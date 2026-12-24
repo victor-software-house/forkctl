@@ -1,11 +1,15 @@
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
-use std::path::{Path, PathBuf};
 use std::slice;
 
+use tempfile::NamedTempFile;
+
 use super::App;
-use crate::error::{AppResult as Result, DomainError, InternalResultExt as _};
+use super::check::ActivePatchRule;
+use super::operation::{BridgeNormalization, PatchDeactivation, PatchTransition};
+use super::status::{display_paths, series};
+use crate::error::{AppError, AppResult as Result, DomainError, InternalResultExt as _};
 use crate::manifest::{DisabledPatch, HistoryEvent, Manifest, Patch, PatchLayer};
 use crate::manifest_edit::ManifestEdit;
 use crate::process;
@@ -142,13 +146,13 @@ impl App {
             return Err(DomainError::patch_not_found(
                 name,
                 self.manifest()?.patch_names(),
-                self.read_active()?.map(|active| active.name().to_string()),
+                self.read_active()?.map(|active| active.name().to_owned()),
             )
             .into());
         }
         let previous = self.read_active()?;
         let active = ActivePatchState::Existing {
-            patch: name.to_string(),
+            patch: name.to_owned(),
         };
         if mode == ExecutionMode::Plan {
             return Ok(CommandResult::Plan(MutationPlan {
@@ -401,7 +405,7 @@ impl App {
         let new_commit = self.patch_commit(&patch.name)?;
         let check = self.check_written_operation(
             operation,
-            true,
+            ActivePatchRule::Allow,
             "checking",
             "mise run fork operation continue",
         )?;
@@ -428,7 +432,7 @@ impl App {
                 self.read_active()
                     .ok()
                     .flatten()
-                    .map(|active| active.name().to_string()),
+                    .map(|active| active.name().to_owned()),
             )
         })?;
         // Only a layer change repositions a patch; an in-place edit must not
@@ -453,7 +457,7 @@ impl App {
     }
 
     fn reorder_series(&self, manifest: &Manifest) -> Result<()> {
-        let mut series = tempfile::NamedTempFile::new_in(&self.repo)
+        let mut series = NamedTempFile::new_in(&self.repo)
             .internal(format!("create series file in {}", self.repo.display()))?;
         for patch in &manifest.patches {
             writeln!(series, "{}", patch.name).internal("write temporary StGit series")?;
@@ -525,7 +529,7 @@ impl App {
         let mutation = self
             .stage_capture(&capture_paths, &args.capture)
             .and_then(|()| {
-                if matches!(active, ActivePatchState::Draft { .. }) {
+                if matches!(active, ActivePatchState::Draft { metadata: _ }) {
                     let insertion = self.manifest()?.insertion_index(&patch);
                     run(
                         &self.repo,
@@ -539,7 +543,13 @@ impl App {
                             &name,
                         ],
                     )?;
-                    let target = self.manifest()?.patches[insertion].name.clone();
+                    let target = self
+                        .manifest()?
+                        .patches
+                        .get(insertion)
+                        .ok_or_else(|| AppError::internal_message("insertion patch is missing"))?
+                        .name
+                        .clone();
                     run(&self.repo, "stg", ["sink", "--below", &target, &name])
                 } else {
                     run(&self.repo, "stg", ["refresh", "--patch", &name, "--index"])
@@ -568,7 +578,7 @@ impl App {
         patch: Patch,
         capture_source: CaptureSource,
         captured_paths: Vec<String>,
-        normalized_append_bridge: bool,
+        bridge_normalization: BridgeNormalization,
     ) -> Result<CommandResult> {
         let conflicts = capture(
             &self.repo,
@@ -586,7 +596,9 @@ impl App {
             .into());
         }
         if !process::succeeds(&self.repo, "git", ["diff", "--cached", "--quiet"])? {
-            if operation.phase == "conflict" && !normalized_append_bridge {
+            if operation.phase == "conflict"
+                && bridge_normalization == BridgeNormalization::Unchanged
+            {
                 // A conflict stopped StGit at the top patch it was pushing,
                 // which owns the resolution.
                 self.continue_stg(operation, &["refresh", "--index"])?;
@@ -665,7 +677,7 @@ impl App {
         })?;
         let check = self.check_written_operation(
             operation,
-            true,
+            ActivePatchRule::Allow,
             "checking",
             "mise run fork operation continue",
         )?;
@@ -690,7 +702,7 @@ impl App {
         let name = target
             .patch
             .clone()
-            .unwrap_or_else(|| active.name().to_string());
+            .unwrap_or_else(|| active.name().to_owned());
         if active.name() != name {
             return Err(DomainError::invalid_request(format!(
                 "requested patch {name} is not active"
@@ -698,11 +710,11 @@ impl App {
             .into());
         }
         self.require_no_operation()?;
-        if !matches!(active, ActivePatchState::Existing { .. }) {
+        if !matches!(active, ActivePatchState::Existing { patch: _ }) {
             return Err(DomainError::invalid_request("draft patch has not been refreshed").into());
         }
         self.require_clean()?;
-        let check = self.check_repository(true)?;
+        let check = self.check_repository(ActivePatchRule::Allow)?;
         if mode == ExecutionMode::Plan {
             return Ok(CommandResult::Plan(MutationPlan {
                 command: "patch.finish".into(),
@@ -726,7 +738,7 @@ impl App {
         args: PatchTransitionArgs,
         mode: ExecutionMode,
     ) -> Result<CommandResult> {
-        self.patch_deactivate(args, mode, false)
+        self.patch_deactivate(args, mode, PatchDeactivation::Remove)
     }
 
     pub(crate) fn patch_disable(
@@ -734,31 +746,31 @@ impl App {
         args: PatchTransitionArgs,
         mode: ExecutionMode,
     ) -> Result<CommandResult> {
-        self.patch_deactivate(args, mode, true)
+        self.patch_deactivate(args, mode, PatchDeactivation::Disable)
     }
 
     fn patch_deactivate(
         &mut self,
         args: PatchTransitionArgs,
         mode: ExecutionMode,
-        disable: bool,
+        deactivation: PatchDeactivation,
     ) -> Result<CommandResult> {
         self.require_clean()?;
         self.require_declared_branch()?;
         self.require_no_active_patch()?;
         self.require_no_operation()?;
-        self.check_repository(false)?;
+        self.check_repository(ActivePatchRule::Forbid)?;
         if args.reason.trim().is_empty() {
             return Err(DomainError::invalid_request("transition reason is required").into());
         }
         let available = self.manifest()?.patch_names();
-        let position = self
+        let (position, patch) = self
             .manifest()?
             .patches
             .iter()
-            .position(|patch| patch.name == args.patch)
+            .enumerate()
+            .find_map(|(index, patch)| (patch.name == args.patch).then(|| (index, patch.clone())))
             .ok_or_else(|| DomainError::patch_not_found(&args.patch, available, None))?;
-        let patch = self.manifest()?.patches[position].clone();
         if patch.name == self.manifest()?.bookkeeping_patch {
             return Err(DomainError::invalid_request(
                 "bookkeeping patch cannot be removed or disabled",
@@ -766,7 +778,7 @@ impl App {
             .into());
         }
         let commit = self.patch_commit(&patch.name)?;
-        let command = if disable { "patch.disable" } else { "patch.remove" };
+        let command = deactivation.command_name();
         let plan = MutationPlan {
             command: command.into(),
             reads: vec![self.manifest_path.display().to_string(), commit.clone()],
@@ -783,9 +795,7 @@ impl App {
         if mode == ExecutionMode::Plan {
             return Ok(CommandResult::Plan(plan));
         }
-        let journal_command =
-            if disable { JournalCommand::PatchDisable } else { JournalCommand::PatchRemove };
-        let mut operation = self.create_operation(journal_command, None)?;
+        let mut operation = self.create_operation(deactivation.journal_command(), None)?;
         operation.phase = "removing".into();
         operation.intent = Some(OperationIntent::Transition {
             patch: patch.clone(),
@@ -814,7 +824,7 @@ impl App {
             commit,
             position,
             args.reason,
-            disable,
+            deactivation,
         )
     }
 
@@ -825,7 +835,7 @@ impl App {
         commit: String,
         position: usize,
         reason: String,
-        disable: bool,
+        deactivation: PatchDeactivation,
     ) -> Result<CommandResult> {
         let record = DisabledPatch {
             patch: patch.clone(),
@@ -834,10 +844,11 @@ impl App {
             reason,
             recovery: operation.recovery.clone(),
         };
-        let recorded = if disable {
-            ManifestEdit::PushDisabled(record)
-        } else {
-            ManifestEdit::PushHistory(HistoryEvent::PatchRemoved { record })
+        let recorded = match deactivation {
+            PatchDeactivation::Disable => ManifestEdit::PushDisabled(record),
+            PatchDeactivation::Remove => {
+                ManifestEdit::PushHistory(HistoryEvent::PatchRemoved { record })
+            }
         };
         self.edit_manifest([
             ManifestEdit::RemovePatch {
@@ -845,7 +856,7 @@ impl App {
             },
             recorded,
         ])?;
-        self.finish_patch_transition(operation, patch.name, commit, disable)
+        self.finish_patch_transition(operation, patch.name, commit, deactivation.transition())
     }
 
     pub(crate) fn patch_enable(
@@ -857,7 +868,7 @@ impl App {
         self.require_declared_branch()?;
         self.require_no_active_patch()?;
         self.require_no_operation()?;
-        self.check_repository(false)?;
+        self.check_repository(ActivePatchRule::Forbid)?;
         let record = self
             .manifest()?
             .disabled_patches
@@ -912,7 +923,7 @@ impl App {
             .min(self.manifest()?.patches.len().saturating_sub(1));
         self.edit_manifest([
             ManifestEdit::RemoveDisabled {
-                name: name.to_string(),
+                name: name.to_owned(),
             },
             ManifestEdit::InsertPatch {
                 index,
@@ -923,23 +934,30 @@ impl App {
                 recovery: operation.recovery.clone(),
             }),
         ])?;
-        self.finish_patch_transition(&mut operation, name.to_string(), record.commit, false)
+        self.finish_patch_transition(
+            &mut operation,
+            name.to_owned(),
+            record.commit,
+            PatchTransition::Enable,
+        )
     }
 
     fn apply_disabled_patch(&self, record: &DisabledPatch) -> Result<()> {
         let active = self.manifest()?.patch_names();
         let insertion = record.position.min(active.len().saturating_sub(1));
-        if insertion == 0 {
-            run(&self.repo, "stg", ["pop", "--all"])?;
-        } else {
-            run(&self.repo, "stg", ["goto", &active[insertion - 1]])?;
-        }
+        insertion
+            .checked_sub(1)
+            .and_then(|index| active.get(index))
+            .map_or_else(
+                || run(&self.repo, "stg", ["pop", "--all"]),
+                |previous| run(&self.repo, "stg", ["goto", previous]),
+            )?;
         let patch = capture(
             &self.repo,
             "git",
             ["format-patch", "--stdout", "-1", &record.commit],
         )?;
-        let mut file = tempfile::NamedTempFile::new_in(&self.repo)
+        let mut file = NamedTempFile::new_in(&self.repo)
             .internal(format!("create patch file in {}", self.repo.display()))?;
         file.write_all(patch.as_bytes())
             .internal("write temporary patch file")?;
@@ -961,7 +979,7 @@ impl App {
     pub(super) fn continue_patch_transition(
         &mut self,
         mut operation: OperationState,
-        command: JournalCommand,
+        transition: PatchTransition,
         patch: Patch,
         commit: String,
         position: usize,
@@ -985,42 +1003,51 @@ impl App {
         if capture(&self.repo, "stg", ["series", "--unapplied", "--count"])? != "0" {
             run(&self.repo, "stg", ["push", "--all"])?;
         }
-        if command == JournalCommand::PatchEnable {
-            let record = self
-                .manifest()?
-                .disabled_patches
-                .iter()
-                .find(|record| record.patch.name == patch.name)
-                .cloned()
-                .ok_or_else(|| {
-                    DomainError::invalid_request(format!(
-                        "disabled patch not found: {}",
-                        patch.name
-                    ))
-                })?;
-            let index = position.min(self.manifest()?.patches.len().saturating_sub(1));
-            self.edit_manifest([
-                ManifestEdit::RemoveDisabled {
-                    name: patch.name.clone(),
-                },
-                ManifestEdit::InsertPatch {
-                    index,
-                    patch: patch.clone(),
-                },
-                ManifestEdit::PushHistory(HistoryEvent::PatchEnabled {
-                    record,
-                    recovery: operation.recovery.clone(),
-                }),
-            ])?;
-            return self.finish_patch_transition(&mut operation, patch.name, commit, false);
-        }
+        let deactivation = match transition {
+            PatchTransition::Enable => {
+                let record = self
+                    .manifest()?
+                    .disabled_patches
+                    .iter()
+                    .find(|record| record.patch.name == patch.name)
+                    .cloned()
+                    .ok_or_else(|| {
+                        DomainError::invalid_request(format!(
+                            "disabled patch not found: {}",
+                            patch.name
+                        ))
+                    })?;
+                let index = position.min(self.manifest()?.patches.len().saturating_sub(1));
+                self.edit_manifest([
+                    ManifestEdit::RemoveDisabled {
+                        name: patch.name.clone(),
+                    },
+                    ManifestEdit::InsertPatch {
+                        index,
+                        patch: patch.clone(),
+                    },
+                    ManifestEdit::PushHistory(HistoryEvent::PatchEnabled {
+                        record,
+                        recovery: operation.recovery.clone(),
+                    }),
+                ])?;
+                return self.finish_patch_transition(
+                    &mut operation,
+                    patch.name,
+                    commit,
+                    PatchTransition::Enable,
+                );
+            }
+            PatchTransition::Disable => PatchDeactivation::Disable,
+            PatchTransition::Remove => PatchDeactivation::Remove,
+        };
         self.finish_patch_deactivate(
             &mut operation,
             patch,
             commit,
             position,
             reason,
-            command == JournalCommand::PatchDisable,
+            deactivation,
         )
     }
 
@@ -1029,7 +1056,7 @@ impl App {
         operation: &mut OperationState,
         patch: String,
         commit: String,
-        disabled: bool,
+        transition: PatchTransition,
     ) -> Result<CommandResult> {
         let generated = self.write_generated()?;
         self.refresh_bookkeeping(&generated)?;
@@ -1040,24 +1067,17 @@ impl App {
         self.write_operation(operation)?;
         let check = self.check_written_operation(
             operation,
-            false,
+            ActivePatchRule::Forbid,
             "ready_to_publish",
             "mise run fork publish, which checks again",
         )?;
-        let result = PatchTransitionResult {
+        Ok(transition.into_result(PatchTransitionResult {
             patch,
             commit,
             recovery_tag: operation.recovery.tag.clone(),
             new_tip,
             check,
-        };
-        Ok(if disabled {
-            CommandResult::PatchDisable(result)
-        } else if operation.command == JournalCommand::PatchRemove {
-            CommandResult::PatchRemove(result)
-        } else {
-            CommandResult::PatchEnable(result)
-        })
+        }))
     }
 
     fn capture_paths(&self, patch: &Patch, source: &CaptureSource) -> Result<Vec<String>> {
@@ -1086,7 +1106,7 @@ impl App {
                 command.extend(pathspecs.iter().map(String::as_str));
                 capture(&self.repo, "git", command)?
                     .lines()
-                    .map(str::to_string)
+                    .map(str::to_owned)
                     .collect()
             }
         };
@@ -1112,29 +1132,6 @@ impl App {
         command.extend(paths.iter().map(OsString::from));
         run(&self.repo, "git", command)
     }
-}
-
-fn series(app: &App, state: &str) -> Vec<String> {
-    capture(&app.repo, "stg", ["series", state, "--no-prefix"]).map_or_default(|value| {
-        value
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.is_empty())
-            .map(str::to_string)
-            .collect()
-    })
-}
-
-fn display_paths(repo: &Path, paths: &[PathBuf]) -> Vec<String> {
-    paths
-        .iter()
-        .map(|path| {
-            path.strip_prefix(repo)
-                .unwrap_or(path)
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect()
 }
 
 fn apply_check_edit(patch: &mut Patch, edit: CheckEdit) {

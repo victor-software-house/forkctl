@@ -2,11 +2,8 @@
 
 mod topics;
 
-use ctl_core::App as Chassis;
 use ctl_core::catalog::{CommandHints, CommandMeta};
 use ctl_core::prelude::*;
-
-use crate::cli::Cli;
 
 /// Builds the three-tier progressive skill document served by `forkctl skill`.
 pub(crate) fn doc() -> SkillDoc {
@@ -15,6 +12,7 @@ pub(crate) fn doc() -> SkillDoc {
         license: "MIT",
         compatibility: "Requires forkctl plus supported git and stg executables; a repository-mounted mise `fork` task may provision exact versions.",
         allowed_tools: ["Bash(forkctl:*)"],
+        align_tables;
 
         section("Core rules") {
             p {
@@ -89,18 +87,19 @@ pub(crate) fn doc() -> SkillDoc {
     }
 }
 
-/// Registers machine-readable safety hints on `forkctl` commands for
-/// `describe`.
+/// Returns machine-readable safety hints on `forkctl` commands for `describe`.
 #[must_use]
-pub(crate) fn configure_meta(app: Chassis<Cli>) -> Chassis<Cli> {
+pub(crate) fn command_meta() -> Vec<CommandMeta> {
     let read_only = CommandHints::new().read_only().idempotent();
-    app.command_meta(CommandMeta::new(["status"]).hints(read_only))
-        .command_meta(CommandMeta::new(["check"]).hints(read_only))
-        .command_meta(CommandMeta::new(["patch", "list"]).hints(read_only))
-        .command_meta(CommandMeta::new(["patch", "show"]).hints(read_only))
-        .command_meta(CommandMeta::new(["operation", "status"]).hints(read_only))
-        .command_meta(CommandMeta::new(["api", "schema"]).hints(read_only))
-        .command_meta(CommandMeta::new(["publish"]).hints(CommandHints::new().open_world()))
+    vec![
+        CommandMeta::new(["status"]).hints(read_only),
+        CommandMeta::new(["check"]).hints(read_only),
+        CommandMeta::new(["patch", "list"]).hints(read_only),
+        CommandMeta::new(["patch", "show"]).hints(read_only),
+        CommandMeta::new(["operation", "status"]).hints(read_only),
+        CommandMeta::new(["api", "schema"]).hints(read_only),
+        CommandMeta::new(["publish"]).hints(CommandHints::new().open_world()),
+    ]
 }
 
 #[cfg(test)]

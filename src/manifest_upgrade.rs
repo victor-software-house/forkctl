@@ -166,12 +166,12 @@ fn upgrade_yaml(text: &str, path: &Path, renames: &[Rename]) -> Result<String> {
             .key("kind");
         // An alias shares its anchor's key, which another rename reaches.
         if let Some(location) = document.node(&key).and_then(|node| node.key()) {
-            splices.push((location.start, location.end, rename.to.to_string()));
+            splices.push((location.start, location.end, rename.to.to_owned()));
         }
     }
     splices.sort_by_key(|splice| Reverse(splice.0));
     splices.dedup_by_key(|splice| splice.0);
-    let mut upgraded = text.to_string();
+    let mut upgraded = text.to_owned();
     for (start, end, replacement) in splices {
         upgraded.replace_range(start..end, &replacement);
     }
@@ -194,7 +194,7 @@ fn upgrade_json(mut value: Value, path: &Path, renames: &[Rename]) -> Result<Str
         if let Some(mapping) = mapping
             && let Some(renamed) = mapping.remove("kind")
         {
-            mapping.insert(rename.to.to_string(), renamed);
+            mapping.insert(rename.to.to_owned(), renamed);
         }
     }
     let manifest: Manifest = serde_json::from_value(value).map_err(|error| {
@@ -265,6 +265,11 @@ mod tests {
             declared_schema(ManifestFormat::Yaml, SCHEMA_2, path).unwrap(),
             u64::from(SCHEMA)
         );
-        assert!(upgrade(ManifestFormat::Yaml, SCHEMA_2, path).is_err());
+        assert_eq!(
+            upgrade(ManifestFormat::Yaml, SCHEMA_2, path)
+                .unwrap_err()
+                .to_string(),
+            "fork.yaml is not manifest schema 1; forkctl upgrade reads only that schema"
+        );
     }
 }

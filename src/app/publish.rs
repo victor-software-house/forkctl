@@ -1,6 +1,7 @@
 use ctl_core::git::gix::ObjectId;
 use ctl_core::git::{Lease, RemoteRepo};
 
+use super::check::ActivePatchRule;
 use super::github::{self, GitHubOptions, ProposalPrSpec, SmartHttpPush};
 use super::{App, recovery_id};
 use crate::error::{AppError, AppResult as Result, DomainError, InternalResultExt as _};
@@ -58,7 +59,7 @@ impl App {
         self.require_clean()?;
         self.require_declared_branch()?;
         if let Some(active) = self.read_active()? {
-            return Err(DomainError::active_patch_exists(active.name().to_string()).into());
+            return Err(DomainError::active_patch_exists(active.name().to_owned()).into());
         }
         if mode == ExecutionMode::Plan {
             return Ok(());
@@ -151,7 +152,10 @@ impl App {
         }
         let stack_tip = publication.head.clone();
         if append_bridge {
-            let short = &publication.remote_sha[..publication.remote_sha.len().min(12)];
+            let short = publication
+                .remote_sha
+                .get(..12)
+                .unwrap_or(&publication.remote_sha);
             let message = format!("forkctl: keep published history {short}");
             run(
                 &self.repo,
@@ -181,7 +185,8 @@ impl App {
             (Err(publication_error), Ok(())) => Err(publication_error),
             (Err(publication_error), Err(restoration_error)) => {
                 if let AppError::Domain {
-                    error: publication, ..
+                    error: publication,
+                    causes: _,
                 } = &publication_error
                 {
                     return Err(DomainError::publication_restoration_failed(
@@ -248,13 +253,13 @@ impl App {
         let runner = github::blocking_runner()?;
         let open_pull_request =
             github::find_open_pr(&runner, &client, &github_repo, &proposal_branch, &branch)?;
-        let tree = capture(&self.repo, "git", ["rev-parse", "HEAD^{tree}"])?;
+        let head_tree = capture(&self.repo, "git", ["rev-parse", "HEAD^{tree}"])?;
         let review = capture(
             &self.repo,
             "git",
             [
                 "commit-tree",
-                &tree,
+                &head_tree,
                 "-p",
                 &publication.remote_sha,
                 "-m",
@@ -299,7 +304,9 @@ impl App {
             )
         };
         let proposal_url = after_push().map_err(|error| match error {
-            AppError::Domain { error, .. } => error.after_proposal_push(&proposal_branch).into(),
+            AppError::Domain { error, causes: _ } => {
+                error.after_proposal_push(&proposal_branch).into()
+            }
             AppError::Internal(_) => {
                 error.context(format!("proposal branch {proposal_branch} was pushed"))
             }
@@ -468,7 +475,7 @@ impl App {
         self.require_clean()?;
         self.require_declared_branch()?;
         self.require_no_active_patch()?;
-        self.check_repository(false)?;
+        self.check_repository(ActivePatchRule::Forbid)?;
 
         let head = capture(&self.repo, "git", ["rev-parse", "HEAD"])?;
         let operation = self.read_operation()?;
@@ -531,15 +538,18 @@ impl App {
             )
             .into());
         }
-        let (operation_recovery, prepared_recovery, overwritten_tip) = match &operation {
-            Some(operation) => (
-                Some(operation.recovery.clone()),
-                operation.publication_recovery.clone(),
-                (operation.recovery.old_tip != operation.expected_remote_sha)
-                    .then(|| operation.expected_remote_sha.clone()),
-            ),
-            None => (None, None, (!fast_forward).then(|| remote_sha.clone())),
-        };
+        let (operation_recovery, prepared_recovery, overwritten_tip) =
+            operation.as_ref().map_or_else(
+                || (None, None, (!fast_forward).then(|| remote_sha.clone())),
+                |operation| {
+                    (
+                        Some(operation.recovery.clone()),
+                        operation.publication_recovery.clone(),
+                        (operation.recovery.old_tip != operation.expected_remote_sha)
+                            .then(|| operation.expected_remote_sha.clone()),
+                    )
+                },
+            );
         if let Some(recovery) = &prepared_recovery
             && overwritten_tip.as_deref() != Some(recovery.old_tip.as_str())
         {
@@ -604,15 +614,13 @@ impl App {
         {
             return Ok(false);
         }
-        match &publication.overwritten_tip {
-            Some(_) => match &publication.prepared_recovery {
-                Some(recovery) => {
-                    self.recovery_ref_is_published(&recovery.tag, &recovery.tag_object)
-                }
-                None => Ok(false),
-            },
-            None => Ok(true),
+        if publication.overwritten_tip.is_none() {
+            return Ok(true);
         }
+        let Some(recovery) = &publication.prepared_recovery else {
+            return Ok(false);
+        };
+        self.recovery_ref_is_published(&recovery.tag, &recovery.tag_object)
     }
 
     fn recovery_ref_is_published(&self, tag: &str, tag_object: &str) -> Result<bool> {
@@ -639,8 +647,8 @@ impl App {
             return Err(DomainError::publication_ref_mismatch(
                 manifest.downstream.remote.clone(),
                 git_ref,
-                tag_object.to_string(),
-                actual.to_string(),
+                tag_object.to_owned(),
+                actual.to_owned(),
             )
             .into());
         }
@@ -706,9 +714,9 @@ impl App {
         }
 
         let mut push = vec![
-            "push".to_string(),
-            "--atomic".to_string(),
-            "--progress".to_string(),
+            "push".to_owned(),
+            "--atomic".to_owned(),
+            "--progress".to_owned(),
             publication.lease.clone(),
             manifest.downstream.remote.clone(),
         ];
@@ -723,7 +731,7 @@ impl App {
 
         if let Err(error) = run_operator(&self.repo, "git", push) {
             return match error {
-                AppError::Domain { error, .. } => {
+                AppError::Domain { error, causes: _ } => {
                     Err(DomainError::publication_rejected(&error).into())
                 }
                 AppError::Internal(_) => Err(error),

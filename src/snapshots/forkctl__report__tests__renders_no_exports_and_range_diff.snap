@@ -1,0 +1,26 @@
+---
+source: src/report.rs
+assertion_line: 93
+expression: output
+---
+# Forkctl Rebase Review
+
+- Target: `refs/tags/v1`
+- Old base: `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`
+- Old tip: `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb`
+- New base: `cccccccccccccccccccccccccccccccccccccccc`
+- New tip: `dddddddddddddddddddddddddddddddddddddddd`
+- Recovery tag: `vsh/pre-sync`
+- Structural verification: passed
+- Semantic verification: pending consumer checks
+
+## Exports
+
+- None
+
+## Range diff
+
+```diff
+1: old
+2: new
+```

@@ -67,6 +67,8 @@ fn escape_inline(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use indoc::indoc;
+
     use super::*;
 
     #[test]
@@ -79,13 +81,15 @@ mod tests {
             new_tip: "d".repeat(40),
             recovery_tag: "vsh/pre-sync".into(),
             exports: Vec::new(),
-            // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
-            range_diff: "1: old\n2: new".into(),
+            range_diff: indoc! {"
+                1: old
+                2: new
+            "}
+            .trim_end_matches('\n')
+            .into(),
         })
         .unwrap();
-        assert!(output.contains("- None"));
-        // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
-        assert!(output.contains("1: old\n2: new\n"));
         assert!(output.ends_with('\n'));
+        insta::assert_snapshot!(output);
     }
 }

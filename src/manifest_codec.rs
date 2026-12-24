@@ -73,6 +73,8 @@ impl ManifestFormat {
 #[cfg(test)]
 // ast-grep-ignore: inline-test-module -- TODO(FRK-045)
 mod tests {
+    use rstest::rstest;
+
     use super::*;
     use crate::manifest::SCHEMA;
 
@@ -101,8 +103,10 @@ mod tests {
         );
     }
 
-    #[test]
-    fn yaml_and_json_round_trip_trailers() {
+    #[rstest]
+    #[case::yaml(ManifestFormat::Yaml)]
+    #[case::json(ManifestFormat::Json)]
+    fn round_trips_trailers(#[case] format: ManifestFormat) {
         let source = EXAMPLE.replacen(
             "    drop_when: Upstream provides the required behavior.\n",
             // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
@@ -114,18 +118,16 @@ mod tests {
             .unwrap();
         let trailer = &manifest.patches[0].trailers[0];
         assert_eq!(
-            (trailer.key.as_str(), trailer.value.as_str()),
+            (trailer.key.as_str(), trailer.text.as_str()),
             ("Co-authored-by", "Ada <ada@example.com>")
         );
         assert_eq!(manifest.patches[1].trailers, Vec::new());
-        for format in [ManifestFormat::Yaml, ManifestFormat::Json] {
-            let bytes = format.serialize(&manifest).unwrap();
-            let read = format.parse(&bytes, Path::new("fork")).unwrap();
-            assert_eq!(
-                serde_json::to_value(&read).unwrap(),
-                serde_json::to_value(&manifest).unwrap()
-            );
-        }
+        let bytes = format.serialize(&manifest).unwrap();
+        let read = format.parse(&bytes, Path::new("fork")).unwrap();
+        assert_eq!(
+            serde_json::to_value(&read).unwrap(),
+            serde_json::to_value(&manifest).unwrap()
+        );
         let json = serde_json::to_value(&manifest).unwrap();
         assert!(json["patches"][1].get("trailers").is_none(), "{json}");
     }
@@ -136,11 +138,10 @@ mod tests {
         let schema = format!("schema: {SCHEMA}\n");
         assert!(EXAMPLE.contains(&schema));
         let duplicate = EXAMPLE.replacen(&schema, &schema.repeat(2), 1);
-        assert!(
-            ManifestFormat::Yaml
-                .parse(duplicate.as_bytes(), path)
-                .is_err()
-        );
+        let duplicate_err = ManifestFormat::Yaml
+            .parse(duplicate.as_bytes(), path)
+            .unwrap_err();
+        assert!(!duplicate_err.to_string().is_empty(), "{duplicate_err}");
 
         let merged = EXAMPLE.replacen(
             "downstream:\n",
@@ -148,15 +149,17 @@ mod tests {
             "downstream:\n  <<: { remote: origin }\n",
             1,
         );
-        assert!(ManifestFormat::Yaml.parse(merged.as_bytes(), path).is_err());
+        let merged_err = ManifestFormat::Yaml
+            .parse(merged.as_bytes(), path)
+            .unwrap_err();
+        assert!(!merged_err.to_string().is_empty(), "{merged_err}");
 
         // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
         let multiple = format!("{EXAMPLE}\n---\n{schema}");
-        assert!(
-            ManifestFormat::Yaml
-                .parse(multiple.as_bytes(), path)
-                .is_err()
-        );
+        let multiple_err = ManifestFormat::Yaml
+            .parse(multiple.as_bytes(), path)
+            .unwrap_err();
+        assert!(!multiple_err.to_string().is_empty(), "{multiple_err}");
     }
 
     #[test]
@@ -192,7 +195,17 @@ mod tests {
             ManifestFormat::from_path(Path::new("fork.json")).unwrap(),
             ManifestFormat::Json
         );
-        assert!(ManifestFormat::from_path(Path::new("fork.toml")).is_err());
-        assert!(ManifestFormat::from_path(Path::new("fork")).is_err());
+        assert_eq!(
+            ManifestFormat::from_path(Path::new("fork.toml"))
+                .unwrap_err()
+                .to_string(),
+            "manifest path must end in .yaml, .yml, or .json, found toml"
+        );
+        assert_eq!(
+            ManifestFormat::from_path(Path::new("fork"))
+                .unwrap_err()
+                .to_string(),
+            "manifest path must end in .yaml, .yml, or .json, found no extension"
+        );
     }
 }

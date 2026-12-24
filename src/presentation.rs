@@ -11,13 +11,19 @@ use crate::protocol::{
     RebaseResult, StatusResult, UpgradeResult,
 };
 
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub(crate) enum ErrorStream {
+    /// Route error responses to stderr via `Outcome::Error`.
+    Stderr,
+    /// Keep JSON error responses on stdout as the single output document.
+    Stdout,
+}
+
 pub(crate) enum Report {
     Response {
         response: Box<ApiResponse>,
         update_notice: Option<String>,
-        /// The run writes JSON, so an error response is still the one document
-        /// on stdout. ctl-core writes an error outcome to stderr instead.
-        on_stdout: bool,
+        error_stream: ErrorStream,
     },
     Json(serde_json::Value),
     Text(String),
@@ -27,12 +33,12 @@ impl Report {
     pub(crate) fn response(
         response: ApiResponse,
         update_notice: Option<String>,
-        on_stdout: bool,
+        error_stream: ErrorStream,
     ) -> Self {
         Self::Response {
             response: Box::new(response),
             update_notice,
-            on_stdout,
+            error_stream,
         }
     }
 
@@ -51,7 +57,11 @@ impl Serialize for Report {
         S: Serializer,
     {
         match self {
-            Self::Response { response, .. } => response.serialize(serializer),
+            Self::Response {
+                response,
+                update_notice: _,
+                error_stream: _,
+            } => response.serialize(serializer),
             Self::Json(value) => value.serialize(serializer),
             Self::Text(value) => value.serialize(serializer),
         }
@@ -64,7 +74,7 @@ impl Present for Report {
             Self::Response {
                 response,
                 update_notice,
-                ..
+                error_stream: _,
             } => present_response(response, update_notice.as_deref()),
             Self::Json(value) => Document::new().verbatim(value.to_string()),
             Self::Text(value) => Document::new().verbatim(value.clone()),
@@ -75,37 +85,78 @@ impl Present for Report {
         match self {
             Self::Response {
                 response,
-                on_stdout: false,
-                ..
-            } if matches!(response.as_ref(), ApiResponse::Error { .. }) => Outcome::Error,
-            Self::Response { .. } | Self::Json(_) | Self::Text(_) => Outcome::Success,
+                update_notice: _,
+                error_stream: ErrorStream::Stderr,
+            } if matches!(
+                response.as_ref(),
+                ApiResponse::Error {
+                    protocol_version: _,
+                    command: _,
+                    mode: _,
+                    error: _,
+                }
+            ) =>
+            {
+                Outcome::Error
+            }
+            Self::Response {
+                response: _,
+                update_notice: _,
+                error_stream: _,
+            }
+            | Self::Json(_)
+            | Self::Text(_) => Outcome::Success,
         }
     }
 
     fn exit_code(&self) -> u8 {
         match self {
-            Self::Response { response, .. }
-                if matches!(
-                    response.as_ref(),
-                    ApiResponse::Error {
-                        error: ApiError {
-                            code: ApiErrorCode::InvalidRequest,
-                            ..
-                        },
-                        ..
-                    }
-                ) =>
+            Self::Response {
+                response,
+                update_notice: _,
+                error_stream: _,
+            } if matches!(
+                response.as_ref(),
+                ApiResponse::Error {
+                    protocol_version: _,
+                    command: _,
+                    mode: _,
+                    error: ApiError {
+                        code: ApiErrorCode::InvalidRequest,
+                        message: _,
+                        causes: _,
+                        details: _,
+                        retryable: _,
+                        suggested_command: _,
+                    },
+                }
+            ) =>
             {
                 2
             }
-            Self::Response { response, .. }
-                if matches!(response.as_ref(), ApiResponse::Error { .. }) =>
+            Self::Response {
+                response,
+                update_notice: _,
+                error_stream: _,
+            } if matches!(
+                response.as_ref(),
+                ApiResponse::Error {
+                    protocol_version: _,
+                    command: _,
+                    mode: _,
+                    error: _,
+                }
+            ) =>
             {
                 Outcome::Error.default_exit_code()
             }
-            Self::Response { .. } | Self::Json(_) | Self::Text(_) => {
-                Outcome::Success.default_exit_code()
+            Self::Response {
+                response: _,
+                update_notice: _,
+                error_stream: _,
             }
+            | Self::Json(_)
+            | Self::Text(_) => Outcome::Success.default_exit_code(),
         }
     }
 }
@@ -113,11 +164,12 @@ impl Present for Report {
 fn present_response(response: &ApiResponse, update_notice: Option<&str>) -> Document {
     match response {
         ApiResponse::Success {
+            protocol_version: _,
             command,
             mode,
+            operation_id: _,
             result,
             notices,
-            ..
         } => {
             let mut document = Document::new().heading(format!("forkctl · {command}"));
             if *mode == ExecutionMode::Plan {
@@ -138,7 +190,12 @@ fn present_response(response: &ApiResponse, update_notice: Option<&str>) -> Docu
             }
             document
         }
-        ApiResponse::Error { command, error, .. } => present_error(command, error),
+        ApiResponse::Error {
+            protocol_version: _,
+            command,
+            mode: _,
+            error,
+        } => present_error(command, error),
     }
 }
 
@@ -157,7 +214,7 @@ fn append_result(document: Document, result: &CommandResult) -> Document {
         CommandResult::PatchList(result) => append_patch_list(document, result),
         CommandResult::PatchShow(result) => append_patch_show(document, result),
         CommandResult::PatchCreate(result) => document
-            .fields(Fields::new().row("active patch", result.active_patch.name().to_string())),
+            .fields(Fields::new().row("active patch", result.active_patch.name().to_owned())),
         CommandResult::PatchSelect(result) => document.fields(patch_select_fields(result)),
         CommandResult::PatchEdit(result) => document.fields(
             Fields::new()
@@ -205,9 +262,9 @@ fn patch_select_fields(result: &PatchSelectResult) -> Fields {
             result
                 .previous
                 .as_ref()
-                .map_or_else(|| "none".into(), |value| value.name().to_string()),
+                .map_or_else(|| "none".into(), |value| value.name().to_owned()),
         )
-        .row("active patch", result.active_patch.name().to_string())
+        .row("active patch", result.active_patch.name().to_owned())
 }
 
 fn patch_refresh_fields(result: &PatchRefreshResult) -> Fields {
@@ -297,7 +354,7 @@ fn append_publish(document: Document, result: &PublishResult) -> Document {
                         result
                             .proposal_url
                             .as_deref()
-                            .unwrap_or(result.proposal_branch.as_deref().unwrap_or("open"))
+                            .unwrap_or_else(|| result.proposal_branch.as_deref().unwrap_or("open"))
                     )
                 } else if result.fast_forward {
                     "fast-forward".into()
@@ -348,7 +405,7 @@ fn append_status(document: Document, result: &StatusResult) -> Document {
                 result
                     .active_patch
                     .as_ref()
-                    .map_or_else(|| "none".into(), |value| value.name().to_string()),
+                    .map_or_else(|| "none".into(), |value| value.name().to_owned()),
             )
             .row("staged", display_list(&result.staged))
             .row("unstaged", display_list(&result.unstaged))
@@ -460,7 +517,7 @@ fn append_patch_show(document: Document, result: &PatchShowResult) -> Document {
                         .patch
                         .trailers
                         .iter()
-                        .map(|trailer| format!("{}: {}", trailer.key, trailer.value))
+                        .map(|trailer| format!("{}: {}", trailer.key, trailer.text))
                         .collect::<Vec<_>>(),
                 ),
             )
@@ -479,17 +536,19 @@ fn append_patch_show(document: Document, result: &PatchShowResult) -> Document {
 }
 
 fn append_operation(document: Document, result: &OperationStatusResult) -> Document {
-    let body = match &result.operation {
-        Some(operation) => Document::new().fields(
-            Fields::new()
-                .row("id", operation.id.clone())
-                .row("command", format!("{:?}", operation.command).to_lowercase())
-                .row("phase", operation.phase.clone())
-                .row("recovery", operation.recovery.tag.clone())
-                .row("next", display_list(&operation.next_actions)),
-        ),
-        None => Document::new().paragraph(Text::new().muted("none")),
-    };
+    let body = result.operation.as_ref().map_or_else(
+        || Document::new().paragraph(Text::new().muted("none")),
+        |operation| {
+            Document::new().fields(
+                Fields::new()
+                    .row("id", operation.id.clone())
+                    .row("command", format!("{:?}", operation.command).to_lowercase())
+                    .row("phase", operation.phase.clone())
+                    .row("recovery", operation.recovery.tag.clone())
+                    .row("next", display_list(&operation.next_actions)),
+            )
+        },
+    );
     document.section(Section::new("operation", body))
 }
 

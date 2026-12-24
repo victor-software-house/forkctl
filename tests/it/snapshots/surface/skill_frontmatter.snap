@@ -1,0 +1,92 @@
+---
+source: tests/it/surface.rs
+assertion_line: 87
+expression: __ctl_rendered
+---
+---
+name: forkctl
+description: "Operate forkctl audited Git/StGit downstream patch stacks: inspect status, create/select/edit/refresh/finish patches, run staged or repository checks, recover interrupted operations, rebase onto upstream, and publish under an exact lease. Use when a repository has a forkctl manifest, FORKCTL_MANIFEST, generated patch exports/ledger, or the user mentions forkctl, downstream patches, StGit fork maintenance, rebase recovery, or atomic fork publication."
+license: MIT
+compatibility: Requires forkctl plus supported git and stg executables; a repository-mounted mise `fork` task may provision exact versions.
+allowed-tools: Bash(forkctl:*)
+---
+
+# forkctl
+
+Operate forkctl audited Git/StGit downstream patch stacks: inspect status, create/select/edit/refresh/finish patches, run staged or repository checks, recover interrupted operations, rebase onto upstream, and publish under an exact lease. Use when a repository has a forkctl manifest, FORKCTL_MANIFEST, generated patch exports/ledger, or the user mentions forkctl, downstream patches, StGit fork maintenance, rebase recovery, or atomic fork publication.
+
+## Core rules
+
+Treat `forkctl` as the policy owner for one explicit audited StGit downstream patch stack. Delegate repository and patch mechanics to `git`, `stg`, and `forkctl`; do not reimplement or bypass their state.
+
+Always use the consumer's mise-provisioned task (`mise run fork ...`), never `mise run fork --` (`--` in `#USAGE mount` is mise's completion bootstrap), and never call a PATH-global `forkctl` or `stg` binary. If a mid-stack refresh popped later patches that own `mise.toml` so `mise run fork` disappears, run:
+
+```sh
+mise x packslip:victor-software-house/forkctl -- forkctl operation status
+mise x packslip:victor-software-house/forkctl -- forkctl operation abort --yes
+```
+
+- Respect an explicit `--manifest PATH` or `FORKCTL_MANIFEST`; do not guess a different manifest when discovery fails.
+- Run `mise run fork status` and `mise run fork check` before any mutation. If `status` reports schema 1, run `mise run fork upgrade` on a clean worktree with no operation in progress.
+- Everyday follow-up is a **new top patch**; `patch refresh` on a non-top patch is refused unless `--rewrite-below` is passed.
+- Parallel work uses a separate worktree plus `init --downstream-branch wip/foo`; two worktrees must never share one lease on the same branch.
+- Never stash operator work, delete recovery tags, edit generated `PATCHES.md`/exports by hand, or push with `--force` or non-atomic refspecs.
+
+Stop and ask rather than guessing when patch intent, scope, or drop-when is unclear, a staged path belongs to no declared patch, a mutation would touch unrelated dirty work, an unexpected operation or active patch exists, a rebase target is ambiguous, or remote publication intent is not explicit.
+
+## Commands
+
+| Command                      | Summary                                                                                                       | Hints                 |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------- |
+| `forkctl init`               | Bootstrap a new contract or hydrate a fresh clone                                                             | none                  |
+| `forkctl status`             | Inspect repository, patch, worktree, check, and operation state                                               | read-only, idempotent |
+| `forkctl check`              | Check the complete repository or the staged index                                                             | read-only, idempotent |
+| `forkctl patch list`         | List the declared series and active patch                                                                     | read-only, idempotent |
+| `forkctl patch show`         | Show one patch; defaults to the active patch                                                                  | read-only, idempotent |
+| `forkctl patch create`       | Record a metadata-only active patch draft                                                                     | none                  |
+| `forkctl patch select`       | Select an existing patch locally                                                                              | none                  |
+| `forkctl patch edit`         | Edit metadata or ownership scope                                                                              | none                  |
+| `forkctl patch refresh`      | Capture staged, owned, or path-limited changes                                                                | none                  |
+| `forkctl patch finish`       | Run the full check and clear active state                                                                     | none                  |
+| `forkctl patch remove`       | Permanently remove a patch while preserving recovery evidence                                                 | none                  |
+| `forkctl patch disable`      | Disable a patch while retaining enough evidence to re-enable it                                               | none                  |
+| `forkctl patch enable`       | Re-enable a previously disabled patch                                                                         | none                  |
+| `forkctl rebase`             | Replay the declared stack onto an exact upstream target                                                       | none                  |
+| `forkctl contract edit`      | Append contracts or clear and replace the complete contract set                                               | none                  |
+| `forkctl upgrade`            | Rewrite a manifest from forkctl 0.0.48 or earlier as this release's schema, and refresh the bookkeeping patch | none                  |
+| `forkctl publish`            | Publish the managed branch using the repository default, or an explicit mode                                  | open-world            |
+| `forkctl operation status`   | Show the current operation and exact next actions                                                             | read-only, idempotent |
+| `forkctl operation continue` | Resume after operator conflict resolution                                                                     | none                  |
+| `forkctl operation abort`    | Restore the recorded old state                                                                                | none                  |
+| `forkctl completion`         | Generate shell completion registration                                                                        | none                  |
+| `forkctl api schema`         | Emit JSON Schema 2020-12                                                                                      | read-only, idempotent |
+| `forkctl api call`           | Read one invocation from stdin and emit one response                                                          | none                  |
+
+Run `forkctl describe <command> --json` or `forkctl <command> --help` for exact flags, defaults, and input schemas.
+
+## Examples
+
+| Task                                                        | Command                                                 |
+| ----------------------------------------------------------- | ------------------------------------------------------- |
+| Inspect repository, patch stack, and operation state        | `mise run fork status`                                  |
+| Run full clean-repository audit                             | `mise run fork check`                                   |
+| Validate staged index against active patch                  | `mise run fork check --staged`                          |
+| Capture staged edits into active patch and refresh evidence | `mise run fork patch refresh`                           |
+| Preview replaying the stack onto an upstream ref            | `mise run fork rebase --onto refs/heads/main --dry-run` |
+
+## Output, input, and environment
+
+- Pass `--json` (or `--format json`) for machine-readable output; JSON never contains ANSI escape codes.
+- Pass `--input <FILE>` (or `--input -` with `--input-format <FORMAT>`) to populate flags from structured input.
+- Environment bindings: `FORKCTL_COLOR`, `FORKCTL_FORMAT`, `FORKCTL_INPUT`, `FORKCTL_INPUT_FORMAT`, `FORKCTL_JSON`, `FORKCTL_MANIFEST`, `FORKCTL_QUIET`, `FORKCTL_STREAM` (command-line flags always win).
+
+## Topics
+
+| Topic        | Command                    | Summary                                                                                                                   |
+| ------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `patches`    | `forkctl skill patches`    | Patch workflow (create/select/refresh/finish), remove/disable/enable transitions, declared checks, and commit trailers    |
+| `lifecycle`  | `forkctl skill lifecycle`  | Bootstrap/clone hydration (init), schema upgrades, rebase, atomic publish modes (rewrite/append/propose), and Git hooks   |
+| `operations` | `forkctl skill operations` | Git-private operation journal, conflict recovery (status/continue/abort), mise snapshots, and safety invariants           |
+| `protocol`   | `forkctl skill protocol`   | Sources of truth, output formats (pretty/tsv/json), FORKCTL_* env vars, --input documents, and typed JSON api call/schema |
+
+[forkctl:skill] end of guide v<VERSION>

@@ -1,4 +1,5 @@
 use super::App;
+use super::check::ActivePatchRule;
 use crate::error::{AppResult as Result, DomainError};
 use crate::manifest::Contracts;
 use crate::manifest_edit::ManifestEdit;
@@ -80,7 +81,7 @@ impl App {
         self.edit_manifest(edits)?;
         let generated = self.write_generated()?;
         self.refresh_bookkeeping(&generated)?;
-        let check = self.check_repository(false)?;
+        let check = self.check_repository(ActivePatchRule::Forbid)?;
         Ok(CommandResult::ContractEdit(ContractEditResult {
             contracts,
             generated_paths: generated

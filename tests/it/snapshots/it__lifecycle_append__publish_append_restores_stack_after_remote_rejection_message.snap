@@ -1,0 +1,5 @@
+---
+source: tests/it/lifecycle_append.rs
+assertion_line: 208
+---
+remote rejected atomic publication; also failed to restore local stack: git reset --soft <sha>: simulated-append-reset-failure

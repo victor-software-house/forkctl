@@ -1,13 +1,66 @@
 use std::iter;
 
 use super::App;
+use super::check::ActivePatchRule;
 use crate::error::{AppResult as Result, DomainError};
 use crate::process::{capture, run};
 use crate::protocol::{
-    CommandResult, ExecutionMode, MutationPlan, OperationAbortResult, OperationContinueResult,
-    OperationStatusResult,
+    CommandResult, ExecutionMode, MutationPlan, OperationAbortArgs, OperationAbortResult,
+    OperationContinueResult, OperationStatusResult, PatchTransitionResult,
 };
 use crate::state::{JournalCommand, OperationIntent, OperationState};
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub(super) enum BridgeNormalization {
+    Unchanged,
+    Normalized,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub(super) enum PatchDeactivation {
+    Remove,
+    Disable,
+}
+
+impl PatchDeactivation {
+    pub(super) fn command_name(self) -> &'static str {
+        match self {
+            Self::Remove => "patch.remove",
+            Self::Disable => "patch.disable",
+        }
+    }
+
+    pub(super) fn journal_command(self) -> JournalCommand {
+        match self {
+            Self::Remove => JournalCommand::PatchRemove,
+            Self::Disable => JournalCommand::PatchDisable,
+        }
+    }
+
+    pub(super) fn transition(self) -> PatchTransition {
+        match self {
+            Self::Remove => PatchTransition::Remove,
+            Self::Disable => PatchTransition::Disable,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub(super) enum PatchTransition {
+    Remove,
+    Disable,
+    Enable,
+}
+
+impl PatchTransition {
+    pub(super) fn into_result(self, result: PatchTransitionResult) -> CommandResult {
+        match self {
+            Self::Remove => CommandResult::PatchRemove(result),
+            Self::Disable => CommandResult::PatchDisable(result),
+            Self::Enable => CommandResult::PatchEnable(result),
+        }
+    }
+}
 
 impl App {
     pub(crate) fn operation_status(&self) -> Result<OperationStatusResult> {
@@ -34,7 +87,11 @@ impl App {
                 requires_confirmation: false,
             }));
         }
-        let normalized_append_bridge = self.normalize_append_bridge_head()?.is_some();
+        let bridge_normalization = if self.normalize_append_bridge_head()?.is_some() {
+            BridgeNormalization::Normalized
+        } else {
+            BridgeNormalization::Unchanged
+        };
         let result = match operation.command {
             JournalCommand::Rebase => Some(Box::new(CommandResult::Rebase(Box::new(
                 self.continue_rebase(operation)?,
@@ -67,29 +124,18 @@ impl App {
                     patch,
                     capture,
                     captured_paths,
-                    normalized_append_bridge,
+                    bridge_normalization,
                 )?))
             }
-            command @ (JournalCommand::PatchRemove
-            | JournalCommand::PatchDisable
-            | JournalCommand::PatchEnable) => {
-                let Some(OperationIntent::Transition {
-                    patch,
-                    commit,
-                    position,
-                    reason,
-                }) = operation.intent.clone()
-                else {
-                    return Err(DomainError::operation_conflict(
-                        "patch transition operation has no typed intent",
-                        Some(&operation),
-                    )
-                    .into());
-                };
-                Some(Box::new(self.continue_patch_transition(
-                    operation, command, patch, commit, position, reason,
-                )?))
-            }
+            JournalCommand::PatchRemove => Some(Box::new(
+                self.continue_transition(operation, PatchTransition::Remove)?,
+            )),
+            JournalCommand::PatchDisable => Some(Box::new(
+                self.continue_transition(operation, PatchTransition::Disable)?,
+            )),
+            JournalCommand::PatchEnable => Some(Box::new(
+                self.continue_transition(operation, PatchTransition::Enable)?,
+            )),
         };
         Ok(CommandResult::OperationContinue(Box::new(
             OperationContinueResult {
@@ -99,9 +145,30 @@ impl App {
         )))
     }
 
+    fn continue_transition(
+        &mut self,
+        operation: OperationState,
+        transition: PatchTransition,
+    ) -> Result<CommandResult> {
+        let Some(OperationIntent::Transition {
+            patch,
+            commit,
+            position,
+            reason,
+        }) = operation.intent.clone()
+        else {
+            return Err(DomainError::operation_conflict(
+                "patch transition operation has no typed intent",
+                Some(&operation),
+            )
+            .into());
+        };
+        self.continue_patch_transition(operation, transition, patch, commit, position, reason)
+    }
+
     pub(crate) fn operation_abort(
         &mut self,
-        confirmed: bool,
+        args: &OperationAbortArgs,
         mode: ExecutionMode,
     ) -> Result<CommandResult> {
         let operation = self.require_operation()?;
@@ -125,13 +192,13 @@ impl App {
         if mode == ExecutionMode::Plan {
             return Ok(CommandResult::Plan(plan));
         }
-        if !confirmed {
+        if !args.confirmed {
             return Err(DomainError::invalid_request("operation abort requires --yes").into());
         }
         if matches!(operation.command, JournalCommand::Rebase)
             && let Some(active) = self.read_active()?
         {
-            return Err(DomainError::active_patch_exists(active.name().to_string()).into());
+            return Err(DomainError::active_patch_exists(active.name().to_owned()).into());
         }
         if let Some(stack_tip) = self.normalize_append_bridge_head()? {
             run(&self.repo, "git", ["reset", "--hard", &stack_tip])?;
@@ -141,7 +208,7 @@ impl App {
         self.verify_restored_operation_stack(&operation, &restored_tip)?;
         self.manifest = None;
         self.manifest_error = None;
-        let rediscovered = App::discover(
+        let rediscovered = Self::discover(
             self.manifest_path
                 .strip_prefix(&self.repo)
                 .unwrap_or(&self.manifest_path),
@@ -154,15 +221,16 @@ impl App {
         // operation ends here. The check then reports on the state the
         // operation started from, which it may never have passed.
         self.complete_local_operation(&operation)?;
+        let active_patch = match operation.command {
+            JournalCommand::PatchRefresh
+            | JournalCommand::PatchEdit
+            | JournalCommand::PatchRemove
+            | JournalCommand::PatchDisable
+            | JournalCommand::PatchEnable => ActivePatchRule::Allow,
+            JournalCommand::Rebase => ActivePatchRule::Forbid,
+        };
         let check = self
-            .check_restored_repository(matches!(
-                operation.command,
-                JournalCommand::PatchRefresh
-                    | JournalCommand::PatchEdit
-                    | JournalCommand::PatchRemove
-                    | JournalCommand::PatchDisable
-                    | JournalCommand::PatchEnable
-            ))
+            .check_restored_repository(active_patch)
             .map_err(|error| {
                 error.context(format!(
                     "operation {} was aborted and HEAD restored to {restored_tip}, but the restored stack fails check",
@@ -197,7 +265,7 @@ impl App {
         run(&self.repo, "git", ["reset", "--hard", restored_tip])?;
         // Name every patch, newest first: unnamed, StGit cuts names from
         // commit subjects to `stgit.namelength` characters.
-        let command = iter::once("uncommit".to_string())
+        let command = iter::once("uncommit".to_owned())
             .chain(
                 operation
                     .old_patches

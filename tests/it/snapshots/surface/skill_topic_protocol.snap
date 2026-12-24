@@ -1,0 +1,52 @@
+---
+source: tests/it/surface.rs
+assertion_line: 87
+expression: __ctl_rendered
+---
+# forkctl skill: protocol
+
+Sources of truth, output formats (pretty/tsv/json), FORKCTL_* env vars, --input documents, and typed JSON api call/schema
+
+## Sources of truth
+
+- Git commits and refs are canonical repository history.
+- The manifest selected by `--manifest` or `FORKCTL_MANIFEST` (default `patches/fork.yaml`) is canonical policy, target provenance, patch metadata, and recovery-bound history.
+- `.config/input.<ext>` (default `.config/input.toml`, also `.yaml`, `.yml`, `.jsonc`, `.json`) may set `limits:` to adjust YAML size and nesting limits; each raised limit prints `forkctl: warning: ...` on stderr on every run, and a malformed file blocks the manifest with `manifest_invalid`.
+- `PATCHES.md` and `<exports>/<order>-<name>.patch` are generated evidence; edit metadata via `forkctl`, never by hand.
+- Active patch and current operation are typed Git-private clone state.
+
+## Formats, environment variables, and --input
+
+- `--format NAME` selects output (`--json` is `--format json`). Without it, a terminal gets `pretty` and a pipe gets `tsv`; pass `--format pretty` or `FORKCTL_FORMAT=pretty` to read tables in a pipe.
+- `--no-color` disables colour, and `--quiet` suppresses successful `pretty`/piped output (conflicting with `--format json`).
+- JSON stdout never contains subprocess text or ANSI escapes (regardless of `CLICOLOR_FORCE` or `FORCE_COLOR`); parse errors under `--format json` emit one JSON error on stderr.
+- Every long option reads `FORKCTL_<LONG>` (`FORKCTL_FORMAT`, `FORKCTL_MANIFEST`, `FORKCTL_INPUT`, `FORKCTL_INPUT_FORMAT`); CLI flags beat env vars, env vars beat `--input` documents, and empty variables count as unset.
+- Every command accepts `--input FILE` (or `--input -` with `--input-format NAME`) in YAML or JSON whose keys are long option names and positional IDs (lists for repeatable options):
+
+```yaml
+name: tls-fix
+layer: source
+purpose: Keep the downstream TLS fix.
+upstream-status: not-submitted
+drop-when: Upstream takes the change.
+scope:
+  - src/tls/**
+  - tests/tls/**
+```
+
+Run `mise run fork patch create --input patch.yaml` identically to passing flags.
+
+## Typed JSON API and shell integration
+
+```sh
+mise run fork status --format json
+mise run fork api schema --document bundle
+printf '%s' '{"protocol_version":3,"mode":"execute","request":{"command":"check","arguments":{"scope":"repository"}}}' \
+  | mise run fork api call
+```
+
+- `api schema -d bundle|manifest|invocation|response|active-state|operation` emits JSON Schema 2020-12.
+- Every response, success or error, is one JSON document on stdout under `--format json` and `api call`; use `mode: "plan"` (or `-n` / `--dry-run`) to plan mutations (read-only commands reject plan mode).
+- `--usage-spec=fork` emits the mounted mise grammar; `completion SHELL` supports `bash`, `elvish`, `fish`, `nu` (`nushell`), `powershell` (`pwsh`), and `zsh`.
+
+[forkctl:skill:protocol] end of topic v<VERSION>

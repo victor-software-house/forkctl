@@ -71,76 +71,69 @@ fn escape_inline(value: &str) -> String {
 // ast-grep-ignore: inline-test-module -- TODO(FRK-045)
 mod tests {
     use ctl_core::git::{parse_remote, redact_userinfo};
+    use rstest::rstest;
 
-    #[test]
-    fn strips_ports_for_every_scheme() {
-        for url in [
-            "https://ghe.example.com:8443/example/downstream.git",
-            "http://ghe.example.com:8080/example/downstream",
-            "ssh://git@ghe.example.com:2222/example/downstream.git",
-        ] {
-            let repo = parse_remote(url).expect(url);
-            assert_eq!(
-                format!("{}/{}/{}", repo.host, repo.owner, repo.name),
-                "ghe.example.com/example/downstream",
-                "{url}"
-            );
-        }
+    #[rstest]
+    #[case::https("https://ghe.example.com:8443/example/downstream.git")]
+    #[case::http("http://ghe.example.com:8080/example/downstream")]
+    #[case::ssh("ssh://git@ghe.example.com:2222/example/downstream.git")]
+    fn strips_ports_for_every_scheme(#[case] url: &str) {
+        let repo = parse_remote(url).expect(url);
+        assert_eq!(
+            format!("{}/{}/{}", repo.host, repo.owner, repo.name),
+            "ghe.example.com/example/downstream",
+            "{url}"
+        );
     }
 
-    #[test]
-    fn redacts_user_information_only() {
-        assert_eq!(
-            redact_userinfo("https://user:token@gitlab.example.com/group/sub/repo.git"),
-            "https://gitlab.example.com/group/sub/repo.git"
-        );
-        assert_eq!(
-            redact_userinfo("https://token@example.com"),
-            "https://example.com"
-        );
-        assert_eq!(
-            redact_userinfo("https://user:ab/cd@host.example.com/group/sub/repo.git"),
-            "https://host.example.com/group/sub/repo.git"
-        );
-        for url in [
-            "https://github.com/example/downstream.git",
-            "git@github.com:example/downstream.git",
-            "/srv/git/fork.git",
-        ] {
-            assert_eq!(redact_userinfo(url), url);
-        }
+    #[rstest]
+    #[case::user_and_token(
+        "https://user:token@gitlab.example.com/group/sub/repo.git",
+        "https://gitlab.example.com/group/sub/repo.git"
+    )]
+    #[case::token_only("https://token@example.com", "https://example.com")]
+    #[case::slash_in_password(
+        "https://user:ab/cd@host.example.com/group/sub/repo.git",
+        "https://host.example.com/group/sub/repo.git"
+    )]
+    #[case::https_plain(
+        "https://github.com/example/downstream.git",
+        "https://github.com/example/downstream.git"
+    )]
+    #[case::scp_ssh(
+        "git@github.com:example/downstream.git",
+        "git@github.com:example/downstream.git"
+    )]
+    #[case::local_path("/srv/git/fork.git", "/srv/git/fork.git")]
+    fn redacts_user_information_only(#[case] input: &str, #[case] expected: &str) {
+        assert_eq!(redact_userinfo(input), expected);
     }
 
-    #[test]
-    fn parses_github_remote_forms() {
-        for url in [
-            "https://github.com/example/downstream.git",
-            "https://token@github.com/example/downstream",
-            "ssh://git@github.com/example/downstream.git",
-            "ssh://git@github.com:22/example/downstream",
-            "git@github.com:example/downstream.git",
-            "github.com:example/downstream/",
-        ] {
-            let repo = parse_remote(url).expect(url);
-            assert_eq!(
-                format!("{}/{}/{}", repo.host, repo.owner, repo.name),
-                "github.com/example/downstream",
-                "{url}"
-            );
-        }
+    #[rstest]
+    #[case::https_git("https://github.com/example/downstream.git")]
+    #[case::https_token("https://token@github.com/example/downstream")]
+    #[case::ssh_git("ssh://git@github.com/example/downstream.git")]
+    #[case::ssh_port("ssh://git@github.com:22/example/downstream")]
+    #[case::scp_git("git@github.com:example/downstream.git")]
+    #[case::scp_trailing_slash("github.com:example/downstream/")]
+    fn parses_github_remote_forms(#[case] url: &str) {
+        let repo = parse_remote(url).expect(url);
+        assert_eq!(
+            format!("{}/{}/{}", repo.host, repo.owner, repo.name),
+            "github.com/example/downstream",
+            "{url}"
+        );
     }
 
-    #[test]
-    fn rejects_urls_that_name_no_repository() {
-        for url in [
-            "/srv/git/fork.git",
-            "./fork.git",
-            "file:///srv/git/fork.git",
-            "https://github.com/example",
-            "https://github.com/example/downstream/extra",
-            "git@github.com:downstream.git",
-        ] {
-            assert!(parse_remote(url).is_err(), "{url}");
-        }
+    #[rstest]
+    #[case::absolute_path("/srv/git/fork.git")]
+    #[case::relative_path("./fork.git")]
+    #[case::file_url("file:///srv/git/fork.git")]
+    #[case::missing_repo("https://github.com/example")]
+    #[case::extra_segment("https://github.com/example/downstream/extra")]
+    #[case::scp_missing_owner("git@github.com:downstream.git")]
+    fn rejects_urls_that_name_no_repository(#[case] url: &str) {
+        let error = parse_remote(url).unwrap_err();
+        assert!(!error.to_string().is_empty(), "{url}");
     }
 }
