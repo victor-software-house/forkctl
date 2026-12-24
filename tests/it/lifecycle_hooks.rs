@@ -249,6 +249,8 @@ fn patch_remove_left_dirty_by_a_hook_names_its_recovery() {
     assert!(!output.status.success());
     let output: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(output["error"]["code"], "dirty_worktree");
+    let pretty_status = fixture.forkctl_ok(&["operation", "status"]);
+    assert!(!pretty_status.is_empty());
     let status = fixture.forkctl_ok(&["--format", "json", "operation", "status"]);
     let status: serde_json::Value = serde_json::from_str(&status).unwrap();
     let operation = &status["result"]["operation"];

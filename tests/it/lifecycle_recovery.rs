@@ -249,6 +249,29 @@ fn continue_without_a_manifest_source_snapshot_names_its_recovery() {
 }
 
 #[test]
+fn patch_disable_and_enable_conflicts_continue_from_typed_journal() {
+    let fixture = Fixture::new();
+    create_source_patch(&fixture, "lower", "shared.txt", "lower\n");
+    create_source_patch(&fixture, "upper", "shared.txt", "upper\n");
+
+    let disable = fixture.forkctl(&[
+        "--format", "json", "patch", "disable", "lower", "--reason", "paused",
+    ]);
+    assert!(!disable.status.success());
+    fixture.write_file("shared.txt", "upper\n");
+    git_ok(&fixture.repo, ["add", "shared.txt"]);
+    fixture.forkctl_ok(&["operation", "continue"]);
+    fixture.forkctl_ok(&["publish"]);
+
+    let enable = fixture.forkctl(&["--format", "json", "patch", "enable", "lower"]);
+    assert!(!enable.status.success());
+    fixture.write_file("shared.txt", "upper\n");
+    git_ok(&fixture.repo, ["add", "shared.txt"]);
+    fixture.forkctl_ok(&["operation", "continue"]);
+    fixture.forkctl_ok(&["check"]);
+}
+
+#[test]
 fn patch_layer_reorder_conflict_can_continue_from_typed_journal() {
     let fixture = Fixture::new();
     create_source_patch(&fixture, "lower", "shared.txt", "lower\n");
