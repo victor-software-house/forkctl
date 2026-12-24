@@ -1,5 +1,11 @@
 # Changelog
 
+## forkctl [0.1.9](https://github.com/victor-software-house/forkctl/compare/v0.1.8...v0.1.9) - 2026-12-24
+
+- Upgrade `ctl-core` to `0.9.0-rc.13`.
+  Align skill tables, register command metadata fluently, and add CLI surface snapshots ([#229](https://github.com/victor-software-house/forkctl/pull/229)).
+- Replace `gh` and `git push` on GitHub remotes in bootstrap `init` and `publish --propose`/`--promote <pr-url>` with native `ctl-git` Smart HTTP v1 push and `ctl-forge` GitHub REST (`2026-03-10`) calls, add `--github-token-cmd`, `--github-host`, and `--no-set-default-branch`, and set the repository default branch on GitHub bootstrap unless opted out ([#227](https://github.com/victor-software-house/forkctl/pull/227)).
+
 ## forkctl [0.1.8](https://github.com/victor-software-house/forkctl/compare/v0.1.7...v0.1.8) - 2026-12-23
 
 ### Breaking
