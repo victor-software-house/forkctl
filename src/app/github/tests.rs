@@ -7,7 +7,7 @@ use ctl_core::git::{PushError, RemoteRepo};
 use insta::assert_snapshot;
 use rstest::rstest;
 
-use super::{resolve_push_target, resolve_token_with_cache};
+use super::{resolve_env_api_url, resolve_push_target, resolve_token_with_cache};
 
 #[derive(Clone)]
 struct ManualClock(Arc<Mutex<Instant>>);
@@ -174,5 +174,34 @@ fn malformed_ttl_override_fails_with_clear_error() {
     assert_snapshot!(
         err.to_string(),
         @"invalid FORKCTL_GITHUB_TOKEN_CMD_TTL `bogus`: invalid cache lifetime `bogus`: expected `off`, `process`, or a duration such as `300`, `5m`, `30s`, `500ms`, or `1h`"
+    );
+}
+
+#[rstest]
+#[case::github_accepts_api_github_com(
+    "github.com",
+    Some("https://api.github.com"),
+    Some("https://api.github.com")
+)]
+#[case::github_drops_ghe_api_override("github.com", Some("https://ghe.example.test/api/v3"), None)]
+#[case::ghe_accepts_matching_host(
+    "ghe.example.test",
+    Some("https://ghe.example.test/api/v3"),
+    Some("https://ghe.example.test/api/v3")
+)]
+#[case::ghe_drops_github_com_api("ghe.example.test", Some("https://api.github.com"), None)]
+#[case::loopback_is_always_accepted(
+    "github.com",
+    Some("http://127.0.0.1:43210"),
+    Some("http://127.0.0.1:43210")
+)]
+fn github_api_url_matches_target_host_or_loopback(
+    #[case] validated_host: &str,
+    #[case] env_api_url: Option<&str>,
+    #[case] expected: Option<&str>,
+) {
+    assert_eq!(
+        resolve_env_api_url(validated_host, env_api_url).as_deref(),
+        expected
     );
 }

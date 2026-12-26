@@ -82,20 +82,18 @@ pub(crate) fn require_allowed_remote(
 /// and effective API base URL before resolving credentials.
 pub(crate) fn build_client(repo: &RemoteRepo, options: GitHubOptions<'_>) -> Result<GitHubClient> {
     let mut allowed_hosts = base_allowed_hosts(options.host);
-    let env_api_url = env::var("GITHUB_API_URL")
-        .ok()
-        .and_then(|value| value.non_blank().map(str::to_owned));
-    if let Some(api_url) = env_api_url.as_deref()
-        && is_loopback_http_url(api_url)
-    {
-        allowed_hosts = allowed_hosts.with_url(api_url);
-    }
-
-    // Validate host and effective API URL before invoking any token command.
+    // Validate target host before reading or applying any API override or
+    // token.
     let validated_host = allowed_hosts
         .validate_host(&repo.host)
         .map_err(|err| DomainError::invalid_request(err.to_string()))?;
-    if let Some(api_url) = env_api_url.as_deref() {
+
+    let raw_env_api = env::var("GITHUB_API_URL").ok();
+    let effective_env_api = resolve_env_api_url(&validated_host, raw_env_api.as_deref());
+    if let Some(api_url) = effective_env_api.as_deref() {
+        if is_loopback_http_url(api_url) {
+            allowed_hosts = allowed_hosts.with_url(api_url);
+        }
         allowed_hosts
             .validate_url(api_url)
             .map_err(|err| DomainError::invalid_request(err.to_string()))?;
@@ -113,13 +111,24 @@ pub(crate) fn build_client(repo: &RemoteRepo, options: GitHubOptions<'_>) -> Res
 
     let config = GitHubConfig::builder()
         .host(repo.host.clone())
-        .maybe_api_base_url(env_api_url)
         .allowed_hosts(allowed_hosts)
         .token_resolver(TokenResolver::fixed(token.expose()))
         .user_agent(format!("forkctl/{}", env!("CARGO_PKG_VERSION")))
         .build();
 
-    GitHubClient::new(&config).map_err(map_github_error)
+    GitHubClient::new_with_env_api_url(&config, effective_env_api.as_deref())
+        .map_err(map_github_error)
+}
+
+fn resolve_env_api_url(validated_host: &str, env_api_url: Option<&str>) -> Option<String> {
+    let url = env_api_url.and_then(StrExt::non_blank)?;
+    if is_loopback_http_url(url) {
+        return Some(url.to_owned());
+    }
+    let host = extract_url_host(url)?;
+    let matches_target =
+        host == validated_host || (validated_host == "github.com" && host == "api.github.com");
+    matches_target.then(|| url.to_owned())
 }
 
 fn resolve_token_with_cache<C: Clock, F>(
