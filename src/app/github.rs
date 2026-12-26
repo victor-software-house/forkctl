@@ -3,19 +3,35 @@
 
 use std::env;
 use std::path::Path;
+use std::result::Result as StdResult;
 
+use ctl_core::cache::{Cache, CachePolicy, Clock, Lifetime};
 use ctl_core::forge::github::{
     CreatePullRequest, GitHubClient, GitHubConfig, GitHubError, PullRequestDraft, PullRequestHead,
     PullRequestSummary, UpdatePullRequest, git_http_credentials,
 };
-use ctl_core::forge::{AllowedHosts, BlockingRunner, Token, TokenResolver};
+use ctl_core::forge::hosts::is_loopback_http_url;
+use ctl_core::forge::{
+    AllowedHosts, AuthError, BlockingRunner, Token, TokenResolver, run_token_command,
+};
 use ctl_core::git::gix::ObjectId;
 use ctl_core::git::{
     AllowedHosts as GitAllowedHosts, HttpAuth, Lease, PushError, PushRequest, RemoteRepo,
     discover as discover_git_repo, normalize_host, parse_remote, push_ref, redact_userinfo,
 };
+use ctl_core::text::StrExt;
 
 use crate::error::{AppError, AppResult as Result, DomainError};
+
+/// Environment variable overriding the cache lifetime for tokens resolved
+/// through `FORKCTL_GITHUB_TOKEN_CMD` (defaults to 5 minutes; accepts `off`,
+/// `process`, or durations such as `30s`, `5m`, `1h`).
+pub(crate) const GITHUB_TOKEN_CMD_TTL_ENV: &str = "FORKCTL_GITHUB_TOKEN_CMD_TTL";
+
+/// Process-scoped cache for `FORKCTL_GITHUB_TOKEN_CMD` output keyed by the
+/// command string with a bounded 5-minute default TTL (overridable via
+/// [`GITHUB_TOKEN_CMD_TTL_ENV`]).
+static TOKEN_CMD_CACHE: Cache<String, Token> = Cache::new(CachePolicy::new());
 
 /// Per-command GitHub configuration passed from CLI flags or `FORKCTL_*` env.
 #[derive(Debug, Clone, Copy, Default)]
@@ -66,33 +82,110 @@ pub(crate) fn require_allowed_remote(
 /// and effective API base URL before resolving credentials.
 pub(crate) fn build_client(repo: &RemoteRepo, options: GitHubOptions<'_>) -> Result<GitHubClient> {
     let mut allowed_hosts = base_allowed_hosts(options.host);
-    if let Some(loopback) = env_loopback_host("GITHUB_API_URL") {
-        allowed_hosts = allowed_hosts
-            .with_extra(&loopback)
-            .allow_insecure_loopback_http();
+    // Validate target host before reading or applying any API override or
+    // token.
+    let validated_host = allowed_hosts
+        .validate_host(&repo.host)
+        .map_err(|err| DomainError::invalid_request(err.to_string()))?;
+
+    let raw_env_api = env::var("GITHUB_API_URL").ok();
+    let effective_env_api = resolve_env_api_url(&validated_host, raw_env_api.as_deref());
+    if let Some(api_url) = effective_env_api.as_deref() {
+        if is_loopback_http_url(api_url) {
+            allowed_hosts = allowed_hosts.with_url(api_url);
+        }
+        allowed_hosts
+            .validate_url(api_url)
+            .map_err(|err| DomainError::invalid_request(err.to_string()))?;
     }
 
-    let command = options
-        .token_cmd
-        .map(str::trim)
-        .filter(|c| !c.is_empty())
-        .map(ToOwned::to_owned);
-    let resolver = TokenResolver::builder()
-        .env_vars(vec!["GITHUB_TOKEN".to_owned(), "GH_TOKEN".to_owned()])
-        .maybe_command(command)
-        .token_url_host(repo.host.clone())
-        .token_url_scopes(vec!["repo".to_owned(), "workflow".to_owned()])
-        .token_url_description("forkctl".to_owned())
-        .build();
+    let token = resolve_token_with_cache(
+        &validated_host,
+        env::var("GITHUB_TOKEN").ok().as_deref(),
+        env::var("GH_TOKEN").ok().as_deref(),
+        options.token_cmd,
+        env::var(GITHUB_TOKEN_CMD_TTL_ENV).ok().as_deref(),
+        &TOKEN_CMD_CACHE,
+        run_token_command,
+    )?;
 
     let config = GitHubConfig::builder()
         .host(repo.host.clone())
         .allowed_hosts(allowed_hosts)
-        .token_resolver(resolver)
+        .token_resolver(TokenResolver::fixed(token.expose()))
         .user_agent(format!("forkctl/{}", env!("CARGO_PKG_VERSION")))
         .build();
 
-    GitHubClient::new(&config).map_err(map_github_error)
+    GitHubClient::new_with_env_api_url(&config, effective_env_api.as_deref())
+        .map_err(map_github_error)
+}
+
+fn resolve_env_api_url(validated_host: &str, env_api_url: Option<&str>) -> Option<String> {
+    let url = env_api_url.and_then(StrExt::non_blank)?;
+    if is_loopback_http_url(url) {
+        return Some(url.to_owned());
+    }
+    let host = extract_url_host(url)?;
+    let matches_target =
+        host == validated_host || (validated_host == "github.com" && host == "api.github.com");
+    matches_target.then(|| url.to_owned())
+}
+
+fn resolve_token_with_cache<C: Clock, F>(
+    host: &str,
+    github_token: Option<&str>,
+    gh_token: Option<&str>,
+    token_cmd: Option<&str>,
+    ttl_override: Option<&str>,
+    cache: &Cache<String, Token, C>,
+    exec_command: F,
+) -> Result<Token>
+where
+    F: FnOnce(&str) -> StdResult<Token, AuthError>,
+{
+    let resolver = TokenResolver::builder()
+        .env_vars(vec!["GITHUB_TOKEN".to_owned(), "GH_TOKEN".to_owned()])
+        .maybe_command(token_cmd.and_then(StrExt::non_blank).map(str::to_owned))
+        .token_url_host(host.to_owned())
+        .token_url_scopes(vec!["repo".to_owned(), "workflow".to_owned()])
+        .token_url_description("forkctl".to_owned())
+        .build();
+
+    match (
+        resolver.resolve_env_with(|key| match key {
+            "GITHUB_TOKEN" => github_token.map(str::to_owned),
+            "GH_TOKEN" => gh_token.map(str::to_owned),
+            _ => None,
+        }),
+        resolver.command(),
+    ) {
+        (Some(token), _) => Ok(token),
+        (None, Some(command)) => {
+            let policy = token_cmd_policy(ttl_override)?;
+            cache.get_or_try_insert_with_policy(command.to_owned(), policy, || {
+                exec_command(command).map_err(|err| {
+                    AppError::from(DomainError::github_auth_missing(err.to_string()))
+                })
+            })
+        }
+        (None, None) => {
+            Err(DomainError::github_auth_missing(resolver.missing_token_error().to_string()).into())
+        }
+    }
+}
+
+fn token_cmd_policy(raw_ttl: Option<&str>) -> Result<CachePolicy> {
+    match raw_ttl.and_then(StrExt::non_blank) {
+        Some(raw) => {
+            let lifetime = Lifetime::parse(raw).map_err(|err| {
+                DomainError::invalid_request(format!(
+                    "invalid {GITHUB_TOKEN_CMD_TTL_ENV} `{raw}`: {err}"
+                ))
+            })?;
+            Ok(CachePolicy::new().with_lifetime(lifetime))
+        }
+        None => Ok(CachePolicy::new()),
+    }
 }
 
 /// Parameters for pushing one Git object to a remote ref over Smart HTTP.
@@ -159,40 +252,16 @@ pub(crate) fn ensure_default_branch(
     }
     runner
         .block_on(client.set_default_branch(&target.owner, &target.name, target_branch))
-        .map_err(|error| match error {
-            GitHubError::HttpStatus {
-                operation: _,
-                status: 403,
-                rate_limit_remaining: _,
-                retry_after: _,
-                ref body,
-            } => DomainError::github_api_failed(format!(
-                "GitHub rejected setting default_branch to `{target_branch}` with HTTP 403 (requires `Administration: write` or classic `repo` scope; pass --no-set-default-branch or set FORKCTL_NO_SET_DEFAULT_BRANCH=1 to skip): {body}"
-            ))
-            .into(),
-            other @ (GitHubError::Host(_)
-            | GitHubError::Auth(_)
-            | GitHubError::Http(_)
-            | GitHubError::Transport {
-                operation: _,
-                source: _,
+        .map_err(|error| {
+            if error.is_forbidden() {
+                let body = error.response_body().unwrap_or_default();
+                DomainError::github_api_failed(format!(
+                    "GitHub rejected setting default_branch to `{target_branch}` with HTTP 403 (requires `Administration: write` or classic `repo` scope; pass --no-set-default-branch or set FORKCTL_NO_SET_DEFAULT_BRANCH=1 to skip): {body}"
+                ))
+                .into()
+            } else {
+                map_github_error(error)
             }
-            | GitHubError::HttpStatus {
-                operation: _,
-                status: _,
-                rate_limit_remaining: _,
-                retry_after: _,
-                body: _,
-            }
-            | GitHubError::GraphQl {
-                operation: _,
-                rate_limited: _,
-                message: _,
-            }
-            | GitHubError::Decode {
-                operation: _,
-                message: _,
-            }) => map_github_error(other),
         })
 }
 
@@ -357,7 +426,7 @@ pub(crate) fn blocking_runner() -> Result<BlockingRunner> {
 
 fn base_allowed_hosts(extra_host: Option<&str>) -> AllowedHosts {
     let mut hosts = AllowedHosts::github_default();
-    if let Some(host) = extra_host.map(str::trim).filter(|h| !h.is_empty()) {
+    if let Some(host) = extra_host.and_then(StrExt::non_blank) {
         hosts = hosts.with_extra(host);
     }
     hosts
@@ -391,47 +460,33 @@ fn map_github_error(error: GitHubError) -> AppError {
     }
 }
 
-fn env_loopback_host(var: &str) -> Option<String> {
-    let raw = env::var(var).ok()?;
-    parse_loopback_http_host(raw.trim())
-}
-
-fn parse_loopback_http_host(raw: &str) -> Option<String> {
-    let rest = raw.strip_prefix("http://")?;
-    let authority = rest.split('/').next()?;
-    let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    let host = normalize_host(host_port);
-    matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1").then_some(host)
-}
-
 fn resolve_push_target(
     target: &RemoteRepo,
     extra_host: Option<&str>,
     server_url: Option<&str>,
 ) -> (String, GitAllowedHosts) {
     let mut allowed_hosts = GitAllowedHosts::new(["github.com"]);
-    if let Some(host) = extra_host.map(str::trim).filter(|h| !h.is_empty()) {
+    if let Some(host) = extra_host.and_then(StrExt::non_blank) {
         allowed_hosts = allowed_hosts.with_host(host);
     }
 
     let server = server_url
-        .map(|value| value.trim().trim_end_matches('/'))
-        .filter(|value| !value.is_empty());
+        .and_then(StrExt::non_blank)
+        .map(|value| value.trim_end_matches('/'));
+    let RemoteRepo { host, owner, name } = target;
 
-    let remote_url = if let Some(server) = server
-        && let Some(loopback) = parse_loopback_http_host(server)
-    {
-        allowed_hosts = allowed_hosts
-            .with_host(&loopback)
-            .allow_insecure_loopback_http();
-        format!("{server}/{}/{}.git", target.owner, target.name)
-    } else if let Some(server) = server
-        && server.starts_with("https://")
-        && extract_url_host(server).as_deref() == Some(target.host.as_str())
-    {
-        format!("{server}/{}/{}.git", target.owner, target.name)
-    } else {
-        target.https_url()
+    let remote_url = match server {
+        Some(server) if is_loopback_http_url(server) => {
+            allowed_hosts = allowed_hosts.with_url(server);
+            format!("{server}/{owner}/{name}.git")
+        }
+        Some(server)
+            if server.starts_with("https://")
+                && extract_url_host(server).as_deref() == Some(host.as_str()) =>
+        {
+            format!("{server}/{owner}/{name}.git")
+        }
+        _ => target.https_url(),
     };
 
     (remote_url, allowed_hosts)
@@ -446,43 +501,4 @@ fn extract_url_host(raw: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn github_server_url_honors_only_loopback_or_matching_https_host() {
-        let ghe = RemoteRepo {
-            host: "ghe.example.test".into(),
-            owner: "o".into(),
-            name: "r".into(),
-        };
-        let (u, h) =
-            resolve_push_target(&ghe, Some("ghe.example.test"), Some("https://github.com"));
-        assert_eq!(u, "https://ghe.example.test/o/r.git");
-        h.validate_url(&u).unwrap();
-
-        let (u, h) = resolve_push_target(
-            &ghe,
-            Some("ghe.example.test"),
-            Some("https://ghe.example.test:8443/"),
-        );
-        assert_eq!(u, "https://ghe.example.test:8443/o/r.git");
-        h.validate_url(&u).unwrap();
-
-        let gh = RemoteRepo {
-            host: "github.com".into(),
-            owner: "o".into(),
-            name: "r".into(),
-        };
-        let (u, h) = resolve_push_target(&gh, None, Some("https://evil.example.test"));
-        assert_eq!(u, "https://github.com/o/r.git");
-        assert!(matches!(
-            h.validate_url("https://evil.example.test/o/r.git"),
-            Err(PushError::HostNotAllowed { host }) if host == "evil.example.test"
-        ));
-
-        let (u, h) = resolve_push_target(&gh, None, Some("http://127.0.0.1:43210/"));
-        assert_eq!(u, "http://127.0.0.1:43210/o/r.git");
-        h.validate_url(&u).unwrap();
-    }
-}
+mod tests;

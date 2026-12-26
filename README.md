@@ -242,7 +242,7 @@ It subscribes to no events and has no webhook. It is installed on selected repos
 
 Bootstrap `init` on a GitHub remote creates a missing downstream branch directly via the GitHub REST API (or Smart HTTP `git-receive-pack` with an absent lease when the base commit is not yet on the remote) and sets the repository's default branch unless `--no-set-default-branch` (`FORKCTL_NO_SET_DEFAULT_BRANCH`) is passed.
 `publish --propose` and `publish --promote <pr-url>` push proposal branches over Smart HTTP with an exact lease and manage pull requests directly via GitHub REST without invoking `gh` or local `git push` hooks.
-Credentials resolve in order: `GITHUB_TOKEN`, then `GH_TOKEN`, then `--github-token-cmd` (`FORKCTL_GITHUB_TOKEN_CMD`).
+Credentials resolve in order: `GITHUB_TOKEN`, then `GH_TOKEN`, then `--github-token-cmd` (`FORKCTL_GITHUB_TOKEN_CMD`, cached for 5 minutes by default and overridable with `FORKCTL_GITHUB_TOKEN_CMD_TTL`).
 Enterprise hosts opt in via `--github-host` (`FORKCTL_GITHUB_HOST`).
 When no token is available, forkctl fails closed with a pre-filled GitHub token creation URL.
 

@@ -227,7 +227,7 @@ clap = { version = "=4.6.10", default-features = false, features = [
   "error-context",
 ] }
 clap_complete = { version = "=4.6.11", features = ["unstable-dynamic"] }
-ctl-core = { version = "=0.9.0-rc.13", default-features = false, features = [
+ctl-core = { version = "=0.9.0-rc.15", default-features = false, features = [
   "app",
   "describe",
   "forge-blocking",
@@ -262,7 +262,7 @@ yamled = "=0.0.15"
 mimalloc = { version = "=0.1.52", default-features = false }
 
 [dev-dependencies]
-ctl-core = { version = "=0.9.0-rc.13", default-features = false, features = [
+ctl-core = { version = "=0.9.0-rc.15", default-features = false, features = [
   "app",
   "fixture",
 ] }

@@ -4,6 +4,7 @@ use std::path::{Component, Path};
 
 use anyhow::{Context, Result, ensure};
 use clap::ValueEnum;
+use ctl_core::text::StrExt;
 use globset::GlobBuilder;
 use serde::{Deserialize, Serialize};
 
@@ -322,7 +323,7 @@ impl Manifest {
             ("exports directory", self.documents.exports.as_str()),
             ("bookkeeping patch", self.bookkeeping_patch.as_str()),
         ] {
-            ensure!(!value.trim().is_empty(), "{label} is required");
+            ensure!(!value.is_blank(), "{label} is required");
         }
         ensure!(
             self.upstream.fetch_ref.starts_with("refs/heads/"),
@@ -396,7 +397,7 @@ impl Manifest {
                 "disabled patch commit must be a full SHA"
             );
             ensure!(
-                !record.reason.trim().is_empty(),
+                !record.reason.is_blank(),
                 "disabled patch reason is required"
             );
             record
@@ -533,10 +534,7 @@ impl Manifest {
                         is_full_sha(&record.commit),
                         "history commit must be a full SHA"
                     );
-                    ensure!(
-                        !record.reason.trim().is_empty(),
-                        "history reason is required"
-                    );
+                    ensure!(!record.reason.is_blank(), "history reason is required");
                     ensure!(
                         identities.insert((record.patch.name.as_str(), record.commit.as_str())),
                         "duplicate history event for {} at {}",
@@ -876,7 +874,7 @@ fn valid_trailer_key(value: &str) -> bool {
 }
 
 fn valid_metadata(value: &str) -> bool {
-    !value.trim().is_empty() && value.trim() == value && !value.contains(['\n', '\r'])
+    !value.is_blank() && value.trim() == value && !value.contains(['\n', '\r'])
 }
 
 fn validate_scope(value: &str) -> Result<()> {

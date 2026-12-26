@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, ensure};
 use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
+use ctl_core::text::StrExt;
 use ctl_core::{DryRunArgs, EnvPrefix, FormatName, OutputArgs};
 
 use crate::completion::CompletionSubject;
@@ -704,7 +705,7 @@ fn parse_required_text(value: &str) -> Result<RequiredText, String> {
     let (path, contains) = value
         .split_once('=')
         .ok_or_else(|| "required text must use PATH=TEXT".to_owned())?;
-    if path.trim().is_empty() || contains.trim().is_empty() {
+    if path.is_blank() || contains.is_blank() {
         return Err("required text path and text must be non-empty".into());
     }
     Ok(RequiredText {
