@@ -1,6 +1,5 @@
 ---
 source: tests/it/surface.rs
-assertion_line: 87
 expression: __ctl_rendered
 ---
 # forkctl skill: lifecycle
@@ -30,7 +29,7 @@ mise run fork publish
 - Publish only when remote mutation is explicitly requested and the report has been reviewed. `publish` uses `downstream.publish` (shown by `status`, persisted with `init --publish MODE`, `contract edit --publish-mode MODE`, or `publish --set-default MODE`):
   - `rewrite` (default): atomic exact-lease push of the managed branch plus a recovery tag at the overwritten tip.
   - `append`: keeps the previous tip as an ancestor and fast-forwards.
-  - `propose`: pushes `forkctl/proposal/<branch>` (net tree vs current tip) over Smart HTTP under an exact lease and opens or updates a draft PR via the GitHub API (`GITHUB_TOKEN`, `GH_TOKEN`, `FORKCTL_GITHUB_TOKEN_CMD`; allow Enterprise hosts with `--github-host` / `FORKCTL_GITHUB_HOST`). Do not merge the proposal PR directly; run `publish --promote` from a clone whose `HEAD` matches the proposal tree (`--proposal` overrides the ref or URL).
+  - `propose`: pushes `forkctl/proposal/<branch>` (net tree vs current tip) over Smart HTTP under an exact lease and opens or updates a draft PR via the GitHub API (`GITHUB_TOKEN`, `GH_TOKEN`, `FORKCTL_GITHUB_TOKEN_CMD`; command output is cached for 5 minutes by default via `FORKCTL_GITHUB_TOKEN_CMD_TTL`; allow Enterprise hosts with `--github-host` / `FORKCTL_GITHUB_HOST`). Do not merge the proposal PR directly; run `publish --promote` from a clone whose `HEAD` matches the proposal tree (`--proposal` overrides the ref or URL).
 - Publish is one atomic explicit-ref push with an exact lease and zero fallback. If the remote advanced or rejects the push, tag, or policy, stop, keep the operation and evidence, and never retry with `--force`, implicit leases, `+` refspecs, or non-atomic pushes.
 
 ## Hook integration

@@ -3,6 +3,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::slice;
 
+use ctl_core::text::StrExt;
 use tempfile::NamedTempFile;
 
 use super::App;
@@ -760,7 +761,7 @@ impl App {
         self.require_no_active_patch()?;
         self.require_no_operation()?;
         self.check_repository(ActivePatchRule::Forbid)?;
-        if args.reason.trim().is_empty() {
+        if args.reason.is_blank() {
             return Err(DomainError::invalid_request("transition reason is required").into());
         }
         let available = self.manifest()?.patch_names();

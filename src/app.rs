@@ -19,6 +19,7 @@ use std::{env, fs, iter};
 
 use check::ActivePatchRule;
 use ctl_core::input;
+use ctl_core::text::StrExt;
 use serde::de::DeserializeOwned;
 use tempfile::NamedTempFile;
 
@@ -1006,7 +1007,7 @@ pub(super) fn fetch_upstream(repo: &Path, upstream: &Upstream, output: FetchOutp
 }
 
 pub(super) fn resolve_target(repo: &Path, remote: &str, selector: &str) -> Result<BaseTarget> {
-    if selector.trim().is_empty() {
+    if selector.is_blank() {
         return Err(DomainError::invalid_request("target is required").into());
     }
     let form = if manifest::is_full_sha(selector) {

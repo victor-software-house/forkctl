@@ -267,6 +267,8 @@ fn rebase_and_publish_section() -> Document {
                             code("forkctl/proposal/<branch>")
                             " (net tree vs current tip) over Smart HTTP under an exact lease and opens or updates a draft PR via the GitHub API ("
                             code(["GITHUB_TOKEN", "GH_TOKEN", "FORKCTL_GITHUB_TOKEN_CMD"])
+                            "; command output is cached for 5 minutes by default via "
+                            code("FORKCTL_GITHUB_TOKEN_CMD_TTL")
                             "; allow Enterprise hosts with "
                             code("--github-host")
                             " / "
