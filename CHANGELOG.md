@@ -1,5 +1,9 @@
 # Changelog
 
+## forkctl [0.1.10](https://github.com/victor-software-house/forkctl/compare/v0.1.9...v0.1.10) - 2026-12-26
+
+- Cache `FORKCTL_GITHUB_TOKEN_CMD` results with a 5-minute default TTL overridable via `FORKCTL_GITHUB_TOKEN_CMD_TTL`, and adopt `ctl-core`'s host URL, `GitHubError`, and `StrExt` helpers ([#231](https://github.com/victor-software-house/forkctl/pull/231)).
+
 ## forkctl [0.1.9](https://github.com/victor-software-house/forkctl/compare/v0.1.8...v0.1.9) - 2026-12-24
 
 - Upgrade `ctl-core` to `0.9.0-rc.13`.
