@@ -1,6 +1,5 @@
 ---
 source: tests/it/lifecycle_hooks.rs
-expression: normalized
 ---
 id	<operation-id>
 command	patch_remove

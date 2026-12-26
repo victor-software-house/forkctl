@@ -4,6 +4,7 @@
 use std::fs;
 
 use indoc::indoc;
+use insta::assert_snapshot;
 
 use crate::common::lifecycle::{
     add_manifest_comment, advance_upstream, assert_manifest_comment, create_source_patch,
@@ -11,7 +12,7 @@ use crate::common::lifecycle::{
 };
 use crate::common::{
     Fixture, git_capture, git_capture_dynamic, git_ok, git_ok_dynamic, isolated_command,
-    stg_capture, stg_ok_dynamic,
+    repo_snapshot_settings, stg_capture, stg_ok_dynamic,
 };
 
 #[test]
@@ -570,11 +571,8 @@ fn repository_input_limits_apply_and_warn_when_loosened() {
     assert_eq!(check.stderr, b"");
     let check: serde_json::Value = serde_json::from_slice(&check.stdout).unwrap();
     assert_eq!(check["error"]["code"], "manifest_invalid");
-    insta::with_settings!({
-        filters => vec![(r"[^\s]*/consumer/", "<repository>/")],
-        omit_expression => true,
-    }, {
-        insta::assert_snapshot!(
+    repo_snapshot_settings().bind(|| {
+        assert_snapshot!(
             "input_limits_max_depth_exceeded",
             check["error"]["message"].as_str().unwrap()
         );
@@ -591,11 +589,8 @@ fn repository_input_limits_apply_and_warn_when_loosened() {
     assert!(!check.status.success());
     let check: serde_json::Value = serde_json::from_slice(&check.stdout).unwrap();
     assert_eq!(check["error"]["code"], "manifest_invalid");
-    insta::with_settings!({
-        filters => vec![(r"[^\s]*/consumer/", "<repository>/")],
-        omit_expression => true,
-    }, {
-        insta::assert_snapshot!(
+    repo_snapshot_settings().bind(|| {
+        assert_snapshot!(
             "input_limits_unknown_field",
             check["error"]["message"].as_str().unwrap()
         );

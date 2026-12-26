@@ -4,6 +4,7 @@
 use std::env;
 
 use indoc::indoc;
+use insta::assert_snapshot;
 
 use crate::common::lifecycle::{
     advance_downstream, advance_upstream, assert_operation_present, change_source_patch,
@@ -11,7 +12,7 @@ use crate::common::lifecycle::{
 };
 use crate::common::{
     Fixture, assert_success, forkctl_command, git_capture, git_capture_dynamic, git_ok,
-    git_ok_dynamic, json_output, stg_capture, stg_top_commit,
+    git_ok_dynamic, json_output, sha_snapshot_settings, stg_capture, stg_top_commit,
 };
 
 #[test]
@@ -201,11 +202,8 @@ fn publish_append_restores_stack_after_remote_rejection() {
         "{failed_restore}"
     );
     assert_eq!(failed_restore["error"]["retryable"], false);
-    insta::with_settings!({
-        filters => vec![(r"[0-9a-f]{40}", "<sha>")],
-        omit_expression => true,
-    }, {
-        insta::assert_snapshot!(
+    sha_snapshot_settings().bind(|| {
+        assert_snapshot!(
             "publish_append_restores_stack_after_remote_rejection_message",
             failed_restore["error"]["message"].as_str().unwrap()
         );

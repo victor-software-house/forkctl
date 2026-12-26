@@ -4,13 +4,14 @@
 use std::fs;
 
 use indoc::{formatdoc, indoc};
+use insta::assert_snapshot;
 
 use crate::common::lifecycle::{
     commit_stale_export, create_source_patch, install_lockfile_hook, stage_tracked_lockfile_patch,
 };
 use crate::common::{
     Fixture, assert_success, forkctl_command, git_capture, git_capture_dynamic, git_ok,
-    read_manifest_json, stg_capture,
+    read_manifest_json, snapshot_settings, stg_capture,
 };
 
 #[test]
@@ -254,8 +255,9 @@ fn patch_remove_left_dirty_by_a_hook_names_its_recovery() {
     let status: serde_json::Value = serde_json::from_str(&status).unwrap();
     let operation = &status["result"]["operation"];
     let operation_id = operation["id"].as_str().unwrap();
-    let normalized = pretty_status.replace(operation_id, "<operation-id>");
-    insta::assert_snapshot!("active_operation_status_pretty", normalized);
+    snapshot_settings([(operation_id, "<operation-id>")]).bind(|| {
+        assert_snapshot!("active_operation_status_pretty", pretty_status);
+    });
     assert_eq!(operation["phase"], "ready_to_publish");
     assert_eq!(
         operation["next_actions"],

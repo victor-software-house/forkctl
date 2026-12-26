@@ -6,9 +6,12 @@ use std::process::Output;
 use std::{fs, str};
 
 use indoc::{formatdoc, indoc};
+use insta::assert_snapshot;
 use rstest::rstest;
 
-use crate::common::{Fixture, bare_forkctl as forkctl, empty_dir, forkctl_command, repo_file};
+use crate::common::{
+    Fixture, bare_forkctl as forkctl, empty_dir, forkctl_command, repo_file, snapshot_settings,
+};
 
 fn max_line_width(bytes: &[u8]) -> usize {
     String::from_utf8_lossy(bytes)
@@ -179,11 +182,8 @@ fn usage_spec_is_the_mounted_fork_grammar() {
     let output = forkctl().arg("--usage-spec=fork").output().unwrap();
     assert!(output.status.success());
     let spec = String::from_utf8(output.stdout).unwrap();
-    insta::with_settings!({
-        filters => vec![(r#"version "[^"]+""#, r#"version "<version>""#)],
-        omit_expression => true,
-    }, {
-        insta::assert_snapshot!(spec);
+    snapshot_settings([(r#"version "[^"]+""#, r#"version "<version>""#)]).bind(|| {
+        assert_snapshot!(spec);
     });
 }
 

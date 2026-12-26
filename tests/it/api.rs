@@ -4,9 +4,12 @@ use std::collections::BTreeSet;
 use std::io::Write;
 use std::process::Stdio;
 
+use insta::assert_snapshot;
 use rstest::rstest;
 
-use crate::common::{Fixture, bare_forkctl as forkctl, empty_dir, git_ok, repo_file};
+use crate::common::{
+    Fixture, bare_forkctl as forkctl, empty_dir, git_ok, repo_file, snapshot_settings,
+};
 
 #[test]
 fn schema_bundle_exposes_all_contracts() {
@@ -118,11 +121,8 @@ fn patch_create_reads_its_arguments_from_an_input_document() {
         document.to_str().unwrap(),
     ]);
     assert_eq!(from_document, flags);
-    insta::with_settings!({
-        filters => vec![(r#""[^"]*/consumer/"#, r#""<repository>/"#)],
-        omit_expression => true,
-    }, {
-        insta::assert_snapshot!(from_document);
+    snapshot_settings([(r#""[^"]*/consumer/"#, r#""<repository>/"#)]).bind(|| {
+        assert_snapshot!(from_document);
     });
 
     fixture.forkctl_ok(&[

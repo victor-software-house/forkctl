@@ -4,6 +4,7 @@
 use std::fs;
 
 use indoc::{formatdoc, indoc};
+use insta::assert_snapshot;
 
 use crate::common::github_mock::RecordedCall;
 use crate::common::lifecycle::{
@@ -12,6 +13,7 @@ use crate::common::lifecycle::{
 };
 use crate::common::{
     Fixture, git_capture, git_capture_dynamic, git_ok, git_ok_dynamic, json_output,
+    sha_snapshot_settings, snapshot_settings,
 };
 
 #[test]
@@ -253,11 +255,8 @@ fn publish_propose_reports_a_failed_create_after_the_push() {
     let output = json_output(&output);
     assert_eq!(output["error"]["code"], "github_api_failed", "{output}");
     assert_eq!(output["error"]["retryable"], true);
-    insta::with_settings!({
-        filters => vec![(r"127\.0\.0\.1:\d+", "127.0.0.1:<port>")],
-        omit_expression => true,
-    }, {
-        insta::assert_snapshot!(
+    snapshot_settings([(r"127\.0\.0\.1:\d+", "127.0.0.1:<port>")]).bind(|| {
+        assert_snapshot!(
             "publish_propose_failed_create_after_push",
             output["error"]["message"].as_str().unwrap()
         );
@@ -546,11 +545,8 @@ fn publish_propose_reports_a_failed_local_ref_update_after_the_push() {
     assert!(!output.status.success());
     let output = json_output(&output);
     assert_eq!(output["error"]["retryable"], true, "{output}");
-    insta::with_settings!({
-        filters => vec![(r"[0-9a-f]{40}", "<sha>")],
-        omit_expression => true,
-    }, {
-        insta::assert_snapshot!(
+    sha_snapshot_settings().bind(|| {
+        assert_snapshot!(
             "publish_propose_failed_local_ref_update_after_push",
             output["error"]["message"].as_str().unwrap()
         );

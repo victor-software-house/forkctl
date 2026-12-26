@@ -13,6 +13,7 @@ use std::process::{Command, Output, Stdio};
 
 use ctl_core::input::Input;
 use indoc::formatdoc;
+use insta::Settings;
 
 const SANDBOX_DIR: &str = ".forkctl-test-env";
 const FIXED_GIT_DATE: &str = "2001-02-03T04:05:06Z";
@@ -488,6 +489,25 @@ pub(crate) fn read_manifest_json(path: &Path) -> serde_json::Value {
     Input::new(path.display().to_string(), contents)
         .parse()
         .unwrap()
+}
+
+pub(crate) fn snapshot_settings<'a>(
+    filters: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Settings {
+    let mut settings = Settings::clone_current();
+    settings.set_omit_expression(true);
+    for (pattern, replacement) in filters {
+        settings.add_filter(pattern, replacement);
+    }
+    settings
+}
+
+pub(crate) fn sha_snapshot_settings() -> Settings {
+    snapshot_settings([(r"[0-9a-f]{40}", "<sha>")])
+}
+
+pub(crate) fn repo_snapshot_settings() -> Settings {
+    snapshot_settings([(r"[^\s]*/consumer/", "<repository>/")])
 }
 
 pub(crate) fn make_executable(path: &Path) {
