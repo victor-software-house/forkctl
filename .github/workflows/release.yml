@@ -30,7 +30,7 @@ jobs:
       attestations: write # the build provenance of each tarball the packslip lists
     uses: victor-software-house/verctl/.github/workflows/release.yml@d075432b3a0de6dd282c2c6065cc518a2dbe9399 # v0.10.0-rc.14
     with:
-      mise-version: 2026.12.15
+      mise-version: 2026.12.18
       mise-env: ci,release
       crates-io-trusted-publishing: true
     # The App token opens the Version PR so that its CI starts; a PR opened

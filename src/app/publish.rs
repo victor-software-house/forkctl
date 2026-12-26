@@ -509,23 +509,20 @@ impl App {
                 None => self.downstream_tracking_sha()?,
             })
         };
-        let remote_append = if publish_mode == PublishMode::Append
+        let remote_append = publish_mode == PublishMode::Append
             && succeeds(
                 &self.repo,
                 "git",
                 ["cat-file", "-e", &format!("{remote_sha}^{{commit}}")],
-            )? {
-            match (self.append_bridge_parents(&remote_sha)?, &expected_remote) {
+            )?
+            && match (self.append_bridge_parents(&remote_sha)?, &expected_remote) {
                 (Some((stack_tip, previous_tip)), Some(expected)) => {
                     stack_tip == head
                         && (previous_tip == *expected
                             || (operation.is_none() && remote_sha == *expected))
                 }
                 _ => false,
-            }
-        } else {
-            false
-        };
+            };
         if let Some(expected) = expected_remote
             && !remote_append
             && expected != remote_sha
