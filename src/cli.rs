@@ -3,17 +3,17 @@ pub(crate) mod skill;
 use std::path::PathBuf;
 
 use anyhow::{Context, ensure};
-use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
-use ctl_core::text::StrExt;
-use ctl_core::{DryRunArgs, EnvPrefix, FormatName, OutputArgs};
+use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum, ValueHint};
+use ctl_core::{DryRunArgs, EnvPrefix, FormatName, OutputArgs, text::StrExt};
 
-use crate::completion::CompletionSubject;
-use crate::manifest::{Check, CheckStage, PatchLayer, PublishMode, RequiredText, Trailer};
-use crate::protocol::{
-    ApiRequest, CaptureSource, CheckArgs, CheckEdit, CheckScope, ContractEditArgs, EmptyArgs,
-    ExecutionMode, InitArgs, OperationAbortArgs, PatchCreateArgs, PatchEditArgs, PatchName,
-    PatchRefreshArgs, PatchTarget, PatchTransitionArgs, PublishArgs, RebaseArgs, SchemaDocument,
-    ScopeEdit,
+use crate::{
+    completion::{CompletionSubject, patch_completer, ref_completer},
+    manifest::{Check, CheckStage, Patch, PublishMode, RequiredText, Trailer},
+    protocol::{
+        ApiRequest, CaptureSource, CheckArgs, CheckEdit, CheckScope, ContractEditArgs, EmptyArgs,
+        ExecutionMode, InitArgs, OperationAbortArgs, PatchEditArgs, PatchName, PatchRefreshArgs,
+        PatchTarget, PatchTransitionArgs, PublishArgs, RebaseArgs, SchemaDocument, ScopeEdit,
+    },
 };
 
 #[derive(Parser)]
@@ -25,7 +25,7 @@ use crate::protocol::{
 )]
 pub(crate) struct Cli {
     /// Manifest path; defaults to `patches/fork.yaml`.
-    #[arg(short = 'm', long, global = true, value_hint = clap::ValueHint::FilePath, help_heading = "Output")]
+    #[arg(short = 'm', long, global = true, value_hint = ValueHint::FilePath, help_heading = "Output")]
     pub manifest: Option<PathBuf>,
 
     #[command(flatten)]
@@ -85,63 +85,10 @@ pub(crate) enum Command {
 
 #[derive(Args)]
 pub(crate) struct InitCliArgs {
-    /// Fetch-only upstream remote name.
-    #[arg(long, help_heading = "Repository", add = crate::completion::remote_completer())]
-    pub upstream_remote: Option<String>,
-    /// Exact upstream repository URL.
-    #[arg(short = 'u', long, help_heading = "Repository")]
-    pub upstream_url: Option<String>,
-    /// Full upstream branch ref, such as refs/heads/main.
-    #[arg(long, help_heading = "Repository")]
-    pub upstream_ref: Option<String>,
-    /// Downstream publication remote name.
-    #[arg(long, help_heading = "Repository", add = crate::completion::remote_completer())]
-    pub downstream_remote: Option<String>,
-    /// Managed downstream branch name.
-    #[arg(long, help_heading = "Repository")]
-    pub downstream_branch: Option<String>,
-    /// Default publish mode for this repository.
-    #[arg(long, help_heading = "Repository", value_enum)]
-    pub publish: Option<PublishMode>,
-    /// Initial full branch/tag ref or commit SHA.
-    #[arg(short = 'b', long, help_heading = "Repository", add = crate::completion::ref_completer())]
-    pub base: Option<String>,
-    /// Generated patch ledger path.
-    #[arg(short = 'l', long, help_heading = "Documents", value_hint = clap::ValueHint::FilePath)]
-    pub ledger: Option<String>,
-    /// Generated source-patch export directory.
-    #[arg(short = 'e', long, help_heading = "Documents", value_hint = clap::ValueHint::DirPath)]
-    pub exports: Option<String>,
-    /// Final tooling patch name.
-    #[arg(short = 'k', long, help_heading = "Bookkeeping")]
-    pub bookkeeping_patch: Option<String>,
-    /// Additional bookkeeping ownership scope; repeatable.
-    #[arg(short = 'p', long = "bookkeeping-path", help_heading = "Bookkeeping", value_hint = clap::ValueHint::AnyPath)]
-    pub bookkeeping_scope: Vec<String>,
-    /// Base-drift ownership glob allowed below the patch stack; repeatable.
-    #[arg(short = 'a', long, help_heading = "Contracts")]
-    pub allow_base: Vec<String>,
-    /// Required repository text as PATH=TEXT; repeatable.
-    #[arg(short = 'r', long, help_heading = "Contracts", value_parser = parse_required_text)]
-    pub required_text: Vec<RequiredText>,
-    /// Skip setting the GitHub repository's default branch during bootstrap.
-    #[arg(long, help_heading = "GitHub")]
-    pub no_set_default_branch: bool,
     #[command(flatten)]
-    pub github: GitHubCliArgs,
+    pub args: InitArgs,
     #[command(flatten)]
     pub execution: DryRunArgs,
-}
-
-#[derive(Args)]
-pub(crate) struct GitHubCliArgs {
-    /// Command whose trimmed first line of stdout supplies a GitHub token when
-    /// `GITHUB_TOKEN` and `GH_TOKEN` are unset.
-    #[arg(long, help_heading = "GitHub")]
-    pub github_token_cmd: Option<String>,
-    /// Additional allowed GitHub Enterprise hostname.
-    #[arg(long, help_heading = "GitHub")]
-    pub github_host: Option<String>,
 }
 
 #[derive(Args)]
@@ -150,7 +97,7 @@ pub(crate) struct CheckCliArgs {
     #[arg(short = 's', long, help_heading = "Check scope")]
     pub staged: bool,
     /// Patch used by staged check; defaults to the active patch.
-    #[arg(short = 'p', long, requires = "staged", help_heading = "Check scope", add = crate::completion::patch_completer())]
+    #[arg(short = 'p', long, requires = "staged", help_heading = "Check scope", add = patch_completer())]
     pub patch: Option<String>,
 }
 
@@ -161,7 +108,7 @@ pub(crate) enum PatchCommand {
     /// Show one patch; defaults to the active patch.
     Show {
         /// Patch name; defaults to the active patch.
-        #[arg(add = crate::completion::patch_completer())]
+        #[arg(add = patch_completer())]
         name: Option<String>,
     },
     /// Record a metadata-only active patch draft.
@@ -169,7 +116,7 @@ pub(crate) enum PatchCommand {
     /// Select an existing patch locally.
     Select {
         /// Existing patch to select.
-        #[arg(add = crate::completion::patch_completer())]
+        #[arg(add = patch_completer())]
         name: String,
         #[command(flatten)]
         execution: DryRunArgs,
@@ -181,7 +128,7 @@ pub(crate) enum PatchCommand {
     /// Run the full check and clear active state.
     Finish {
         /// Patch name; defaults to the active patch.
-        #[arg(add = crate::completion::patch_completer())]
+        #[arg(add = patch_completer())]
         name: Option<String>,
         #[command(flatten)]
         execution: DryRunArgs,
@@ -193,7 +140,7 @@ pub(crate) enum PatchCommand {
     /// Re-enable a previously disabled patch.
     Enable {
         /// Disabled patch name.
-        #[arg(add = crate::completion::patch_completer())]
+        #[arg(add = patch_completer())]
         name: String,
         #[command(flatten)]
         execution: DryRunArgs,
@@ -202,43 +149,16 @@ pub(crate) enum PatchCommand {
 
 #[derive(Args)]
 pub(crate) struct PatchTransitionCliArgs {
-    /// Patch name.
-    #[arg(add = crate::completion::patch_completer())]
-    pub name: String,
-    /// Auditable operator reason for this transition.
-    #[arg(short = 'r', long, help_heading = "Audit")]
-    pub reason: String,
+    #[command(flatten)]
+    pub args: PatchTransitionArgs,
     #[command(flatten)]
     pub execution: DryRunArgs,
 }
 
 #[derive(Args)]
 pub(crate) struct PatchCreateCliArgs {
-    /// Unique patch name.
-    pub name: String,
-    /// Patch layer.
-    #[arg(short = 'l', long, value_enum, help_heading = "Patch metadata")]
-    pub layer: PatchLayer,
-    /// Why this downstream patch exists.
-    #[arg(short = 'p', long, help_heading = "Patch metadata")]
-    pub purpose: String,
-    /// Current upstream disposition.
-    #[arg(short = 'u', long, help_heading = "Patch metadata")]
-    pub upstream_status: String,
-    /// Objective condition for removing this patch.
-    #[arg(short = 'd', long, help_heading = "Patch metadata")]
-    pub drop_when: String,
-    /// Extra commit trailer as KEY=VALUE, such as
-    /// `Co-authored-by=Name <email>`; repeatable, kept in order.
-    #[arg(long = "trailer", help_heading = "Patch metadata", value_parser = parse_trailer)]
-    pub trailers: Vec<Trailer>,
-    /// Persistent ownership glob; repeatable.
-    #[arg(short = 's', long, required = true, help_heading = "Ownership")]
-    pub scope: Vec<String>,
-    /// Declared check as NAME=COMMAND, where {files} expands to the checked
-    /// files; repeatable.
-    #[arg(short = 'C', long = "check", help_heading = "Checks", value_parser = parse_check)]
-    pub checks: Vec<Check>,
+    #[command(flatten)]
+    pub patch: Patch,
     /// Restrict a declared check as NAME=GLOB, defaulting to the patch scope;
     /// repeatable.
     #[arg(short = 'g', long = "check-glob", help_heading = "Checks", value_parser = parse_check_glob)]
@@ -258,21 +178,8 @@ pub(crate) struct PatchCreateCliArgs {
         .multiple(true)
 ))]
 pub(crate) struct PatchEditCliArgs {
-    /// Patch name; defaults to the active patch.
-    #[arg(add = crate::completion::patch_completer())]
-    pub name: Option<String>,
-    /// Replacement patch layer.
-    #[arg(short = 'l', long, value_enum, help_heading = "Patch metadata")]
-    pub layer: Option<PatchLayer>,
-    /// Replacement downstream purpose.
-    #[arg(short = 'p', long, help_heading = "Patch metadata")]
-    pub purpose: Option<String>,
-    /// Replacement upstream disposition.
-    #[arg(short = 'u', long, help_heading = "Patch metadata")]
-    pub upstream_status: Option<String>,
-    /// Objective condition for removing this patch.
-    #[arg(short = 'd', long, help_heading = "Patch metadata")]
-    pub drop_when: Option<String>,
+    #[command(flatten)]
+    pub args: PatchEditArgs,
     /// Replace the complete trailer list with KEY=VALUE trailers, such as
     /// `Co-authored-by=Name <email>`; repeatable, kept in order.
     #[arg(long = "trailer", help_heading = "Patch metadata", value_parser = parse_trailer)]
@@ -326,7 +233,7 @@ pub(crate) struct PatchEditCliArgs {
 ))]
 pub(crate) struct PatchRefreshCliArgs {
     /// Patch name; defaults to the active patch.
-    #[arg(add = crate::completion::patch_completer())]
+    #[arg(add = patch_completer())]
     pub name: Option<String>,
     /// Explicitly select staged-index capture (the default).
     #[arg(short = 's', long, help_heading = "Capture")]
@@ -335,7 +242,7 @@ pub(crate) struct PatchRefreshCliArgs {
     #[arg(short = 'a', long, help_heading = "Capture")]
     pub all: bool,
     /// Stage and capture an explicit Git pathspec; repeatable.
-    #[arg(short = 'p', long = "path", help_heading = "Capture", value_hint = clap::ValueHint::AnyPath)]
+    #[arg(short = 'p', long = "path", help_heading = "Capture", value_hint = ValueHint::AnyPath)]
     pub paths: Vec<String>,
     /// Refresh a non-top patch and unapply every patch above it.
     /// Everyday follow-up work should be a new top patch instead.
@@ -346,25 +253,9 @@ pub(crate) struct PatchRefreshCliArgs {
 }
 
 #[derive(Args)]
-#[command(group(
-    ArgGroup::new("contract_change")
-        .args(["clear", "allow_base", "required_text", "publish_mode"])
-        .required(true)
-        .multiple(true)
-))]
 pub(crate) struct ContractEditCliArgs {
-    /// Clear all existing contracts before adding the supplied values.
-    #[arg(long, help_heading = "Contracts")]
-    pub clear: bool,
-    /// Add an allowed base-drift ownership glob; repeatable.
-    #[arg(short = 'a', long, help_heading = "Contracts")]
-    pub allow_base: Vec<String>,
-    /// Add a required repository contract as PATH=TEXT; repeatable.
-    #[arg(short = 'r', long, help_heading = "Contracts", value_parser = parse_required_text)]
-    pub required_text: Vec<RequiredText>,
-    /// Set the repository default publish mode.
-    #[arg(long, help_heading = "Contracts", value_enum)]
-    pub publish_mode: Option<PublishMode>,
+    #[command(flatten)]
+    pub args: ContractEditArgs,
     #[command(flatten)]
     pub execution: DryRunArgs,
 }
@@ -378,17 +269,13 @@ pub(crate) enum ContractCommand {
 #[derive(Args)]
 pub(crate) struct RebaseCliArgs {
     /// Full upstream branch/tag ref or commit SHA.
-    #[arg(short = 'o', long, help_heading = "Target", add = crate::completion::ref_completer())]
+    #[arg(short = 'o', long, help_heading = "Target", add = ref_completer())]
     pub onto: String,
     #[command(flatten)]
     pub execution: DryRunArgs,
 }
 
 #[derive(Args)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each bool is an independent clap flag"
-)]
 pub(crate) struct PublishCliArgs {
     /// Exact-lease rewrite. Overrides the repository default.
     #[arg(long, group = "publish_mode", help_heading = "Mode")]
@@ -400,18 +287,8 @@ pub(crate) struct PublishCliArgs {
     /// via the GitHub API.
     #[arg(long, group = "publish_mode", help_heading = "Mode")]
     pub propose: bool,
-    /// Promote an exact proposal to the downstream branch.
-    #[arg(long, group = "publish_mode", help_heading = "Mode")]
-    pub promote: bool,
-    /// Proposal branch, tag, or URL used by --promote.
-    #[arg(long, help_heading = "Mode")]
-    pub proposal: Option<String>,
-    /// Persist this mode as the repository default, then publish unless
-    /// --set-default is the only action.
-    #[arg(long, value_enum, help_heading = "Mode")]
-    pub set_default: Option<PublishMode>,
     #[command(flatten)]
-    pub github: GitHubCliArgs,
+    pub args: PublishArgs,
     #[command(flatten)]
     pub execution: DryRunArgs,
 }
@@ -473,26 +350,9 @@ impl Cli {
     pub(crate) fn into_action(self) -> anyhow::Result<CliAction> {
         let command = self.command.context("a command is required")?;
         let action = match command {
-            Command::Init(args) => CliAction::Request {
-                request: Box::new(ApiRequest::Init(InitArgs {
-                    upstream_remote: args.upstream_remote,
-                    upstream_url: args.upstream_url,
-                    upstream_ref: args.upstream_ref,
-                    downstream_remote: args.downstream_remote,
-                    downstream_branch: args.downstream_branch,
-                    base: args.base,
-                    ledger: args.ledger,
-                    exports: args.exports,
-                    bookkeeping_patch: args.bookkeeping_patch,
-                    bookkeeping_scope: args.bookkeeping_scope,
-                    allow_base: args.allow_base,
-                    required_text: args.required_text,
-                    publish: args.publish,
-                    github_token_cmd: args.github.github_token_cmd,
-                    github_host: args.github.github_host,
-                    no_set_default_branch: args.no_set_default_branch,
-                })),
-                mode: mode(&args.execution),
+            Command::Init(cli) => CliAction::Request {
+                request: Box::new(ApiRequest::Init(cli.args)),
+                mode: mode(&cli.execution),
             },
             Command::Status => request(ApiRequest::Status(EmptyArgs::default())),
             Command::Check(args) => request(ApiRequest::Check(CheckArgs {
@@ -505,40 +365,25 @@ impl Cli {
                 mode: mode(&args.execution),
             },
             Command::Contract { command } => match command {
-                ContractCommand::Edit(args) => CliAction::Request {
-                    request: Box::new(ApiRequest::ContractEdit(ContractEditArgs {
-                        clear: args.clear,
-                        allow_base: args.allow_base,
-                        required_text: args.required_text,
-                        publish_mode: args.publish_mode,
-                    })),
-                    mode: mode(&args.execution),
+                ContractCommand::Edit(cli) => CliAction::Request {
+                    request: Box::new(ApiRequest::ContractEdit(cli.args)),
+                    mode: mode(&cli.execution),
                 },
             },
             Command::Upgrade(args) => CliAction::Request {
                 request: Box::new(ApiRequest::Upgrade(EmptyArgs::default())),
                 mode: mode(&args),
             },
-            Command::Publish(args) => {
-                let publish_mode = if args.rewrite {
-                    Some(PublishMode::Rewrite)
-                } else if args.append {
-                    Some(PublishMode::Append)
-                } else if args.propose {
-                    Some(PublishMode::Propose)
-                } else {
-                    None
+            Command::Publish(mut cli) => {
+                cli.args.mode = match (cli.rewrite, cli.append, cli.propose) {
+                    (true, false, false) => Some(PublishMode::Rewrite),
+                    (false, true, false) => Some(PublishMode::Append),
+                    (false, false, true) => Some(PublishMode::Propose),
+                    _ => None,
                 };
                 CliAction::Request {
-                    request: Box::new(ApiRequest::Publish(PublishArgs {
-                        mode: publish_mode,
-                        set_default: args.set_default,
-                        promote: args.promote,
-                        proposal: args.proposal,
-                        github_token_cmd: args.github.github_token_cmd,
-                        github_host: args.github.github_host,
-                    })),
-                    mode: mode(&args.execution),
+                    request: Box::new(ApiRequest::Publish(cli.args)),
+                    mode: mode(&cli.execution),
                 }
             }
             Command::Operation { command } => operation_action(command),
@@ -557,58 +402,44 @@ impl Cli {
     }
 }
 
-fn patch_edit_action(args: PatchEditCliArgs) -> anyhow::Result<CliAction> {
-    Ok({
-        let declared = declared_checks(args.checks, args.check_globs, args.check_stages)?;
-        ensure!(
-            args.layer.is_some()
-                || args.purpose.is_some()
-                || args.upstream_status.is_some()
-                || args.drop_when.is_some()
-                || !args.trailers.is_empty()
-                || args.clear_trailers
-                || !args.set_scope.is_empty()
-                || !args.add_scope.is_empty()
-                || !args.remove_scope.is_empty()
-                || args.clear_checks
-                || !declared.is_empty(),
-            "patch edit requires at least one metadata, trailer, scope, or check change"
-        );
-        // --clear-trailers conflicts with --trailer, so it always sets an
-        // empty list.
-        let trailers = (args.clear_trailers || !args.trailers.is_empty()).then_some(args.trailers);
-        let checks = if args.clear_checks {
-            Some(CheckEdit::Set { checks: declared })
-        } else if declared.is_empty() {
-            None
-        } else {
-            Some(CheckEdit::Add { checks: declared })
-        };
-        let scope = if args.set_scope.is_empty() {
-            (!args.add_scope.is_empty() || !args.remove_scope.is_empty()).then_some(
-                ScopeEdit::AddRemove {
-                    add: args.add_scope,
-                    remove: args.remove_scope,
-                },
-            )
-        } else {
-            Some(ScopeEdit::Set {
-                patterns: args.set_scope,
-            })
-        };
-        CliAction::Request {
-            request: Box::new(ApiRequest::PatchEdit(PatchEditArgs {
-                patch: args.name,
-                layer: args.layer,
-                purpose: args.purpose,
-                upstream_status: args.upstream_status,
-                drop_when: args.drop_when,
-                trailers,
-                scope,
-                checks,
-            })),
-            mode: mode(&args.execution),
-        }
+fn scope_edit(set: Vec<String>, add: Vec<String>, remove: Vec<String>) -> Option<ScopeEdit> {
+    if set.is_empty() {
+        (!add.is_empty() || !remove.is_empty()).then_some(ScopeEdit::AddRemove { add, remove })
+    } else {
+        Some(ScopeEdit::Set { patterns: set })
+    }
+}
+
+fn patch_edit_action(mut cli: PatchEditCliArgs) -> anyhow::Result<CliAction> {
+    let declared = declared_checks(cli.checks, cli.check_globs, cli.check_stages)?;
+    ensure!(
+        cli.args.layer.is_some()
+            || cli.args.purpose.is_some()
+            || cli.args.upstream_status.is_some()
+            || cli.args.drop_when.is_some()
+            || !cli.trailers.is_empty()
+            || cli.clear_trailers
+            || !cli.set_scope.is_empty()
+            || !cli.add_scope.is_empty()
+            || !cli.remove_scope.is_empty()
+            || cli.clear_checks
+            || !declared.is_empty(),
+        "patch edit requires at least one metadata, trailer, scope, or check change"
+    );
+    // --clear-trailers conflicts with --trailer, so it always sets an empty
+    // list.
+    cli.args.trailers = (cli.clear_trailers || !cli.trailers.is_empty()).then_some(cli.trailers);
+    cli.args.checks = if cli.clear_checks {
+        Some(CheckEdit::Set { checks: declared })
+    } else if declared.is_empty() {
+        None
+    } else {
+        Some(CheckEdit::Add { checks: declared })
+    };
+    cli.args.scope = scope_edit(cli.set_scope, cli.add_scope, cli.remove_scope);
+    Ok(CliAction::Request {
+        request: Box::new(ApiRequest::PatchEdit(cli.args)),
+        mode: mode(&cli.execution),
     })
 }
 
@@ -616,19 +447,14 @@ fn patch_action(command: PatchCommand) -> anyhow::Result<CliAction> {
     Ok(match command {
         PatchCommand::List => request(ApiRequest::PatchList(EmptyArgs::default())),
         PatchCommand::Show { name } => request(ApiRequest::PatchShow(PatchTarget { patch: name })),
-        PatchCommand::Create(args) => CliAction::Request {
-            request: Box::new(ApiRequest::PatchCreate(PatchCreateArgs {
-                name: args.name,
-                layer: args.layer,
-                purpose: args.purpose,
-                upstream_status: args.upstream_status,
-                drop_when: args.drop_when,
-                trailers: args.trailers,
-                scope: args.scope,
-                checks: declared_checks(args.checks, args.check_globs, args.check_stages)?,
-            })),
-            mode: mode(&args.execution),
-        },
+        PatchCommand::Create(mut cli) => {
+            cli.patch.checks =
+                declared_checks(cli.patch.checks, cli.check_globs, cli.check_stages)?;
+            CliAction::Request {
+                request: Box::new(ApiRequest::PatchCreate(cli.patch)),
+                mode: mode(&cli.execution),
+            }
+        }
         PatchCommand::Select { name, execution } => CliAction::Request {
             request: Box::new(ApiRequest::PatchSelect(PatchName { patch: name })),
             mode: mode(&execution),
@@ -644,12 +470,10 @@ fn patch_action(command: PatchCommand) -> anyhow::Result<CliAction> {
                     pathspecs: args.paths,
                 }
             };
+            let mut refresh = PatchRefreshArgs::new(args.name, capture);
+            refresh.rewrite_below = args.rewrite_below;
             CliAction::Request {
-                request: Box::new(ApiRequest::PatchRefresh(PatchRefreshArgs {
-                    patch: args.name,
-                    capture,
-                    rewrite_below: args.rewrite_below,
-                })),
+                request: Box::new(ApiRequest::PatchRefresh(refresh)),
                 mode: mode(&args.execution),
             }
         }
@@ -657,19 +481,13 @@ fn patch_action(command: PatchCommand) -> anyhow::Result<CliAction> {
             request: Box::new(ApiRequest::PatchFinish(PatchTarget { patch: name })),
             mode: mode(&execution),
         },
-        PatchCommand::Remove(args) => CliAction::Request {
-            request: Box::new(ApiRequest::PatchRemove(PatchTransitionArgs {
-                patch: args.name,
-                reason: args.reason,
-            })),
-            mode: mode(&args.execution),
+        PatchCommand::Remove(cli) => CliAction::Request {
+            request: Box::new(ApiRequest::PatchRemove(cli.args)),
+            mode: mode(&cli.execution),
         },
-        PatchCommand::Disable(args) => CliAction::Request {
-            request: Box::new(ApiRequest::PatchDisable(PatchTransitionArgs {
-                patch: args.name,
-                reason: args.reason,
-            })),
-            mode: mode(&args.execution),
+        PatchCommand::Disable(cli) => CliAction::Request {
+            request: Box::new(ApiRequest::PatchDisable(cli.args)),
+            mode: mode(&cli.execution),
         },
         PatchCommand::Enable { name, execution } => CliAction::Request {
             request: Box::new(ApiRequest::PatchEnable(PatchName { patch: name })),
@@ -701,7 +519,7 @@ fn request(request: ApiRequest) -> CliAction {
     }
 }
 
-fn parse_required_text(value: &str) -> Result<RequiredText, String> {
+pub(crate) fn parse_required_text(value: &str) -> Result<RequiredText, String> {
     let (path, contains) = value
         .split_once('=')
         .ok_or_else(|| "required text must use PATH=TEXT".to_owned())?;
@@ -714,7 +532,7 @@ fn parse_required_text(value: &str) -> Result<RequiredText, String> {
     })
 }
 
-fn parse_check(value: &str) -> Result<Check, String> {
+pub(crate) fn parse_check(value: &str) -> Result<Check, String> {
     let (name, run) = split_named(value, "COMMAND")?;
     Ok(Check {
         name,
@@ -724,7 +542,7 @@ fn parse_check(value: &str) -> Result<Check, String> {
     })
 }
 
-fn parse_trailer(value: &str) -> Result<Trailer, String> {
+pub(crate) fn parse_trailer(value: &str) -> Result<Trailer, String> {
     match value.split_once('=') {
         Some((key, text)) if !key.is_empty() && !text.is_empty() => Ok(Trailer {
             key: key.to_owned(),

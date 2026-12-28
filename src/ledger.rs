@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use askama::Template;
 
-use crate::manifest::{CheckStage, HistoryEvent, Manifest, PatchLayer};
+use crate::manifest::{CheckStage, DisabledPatch, HistoryEvent, Manifest, PatchLayer};
 
 #[derive(Template)]
 #[template(path = "patches.md", escape = "none")]
@@ -9,7 +9,7 @@ struct LedgerTemplate<'a> {
     target_selector: String,
     base_sha: &'a str,
     patches: Vec<PatchRow>,
-    disabled: Vec<DisabledRow>,
+    disabled: Vec<DisabledRow<'a>>,
     checks: Vec<CheckRow>,
     trailers: Vec<TrailerRow>,
     history: Vec<HistoryRow>,
@@ -46,11 +46,10 @@ struct HistoryRow {
     purpose: String,
 }
 
-struct DisabledRow {
+struct DisabledRow<'a> {
+    record: &'a DisabledPatch,
     name: String,
-    commit: String,
     reason: String,
-    position: usize,
 }
 
 pub(crate) fn render(manifest: &Manifest) -> Result<String> {
@@ -96,10 +95,9 @@ pub(crate) fn render(manifest: &Manifest) -> Result<String> {
             .disabled_patches
             .iter()
             .map(|record| DisabledRow {
+                record,
                 name: escape(&record.patch.name),
-                commit: record.commit.clone(),
                 reason: escape(&record.reason),
-                position: record.position,
             })
             .collect(),
         checks,
@@ -202,8 +200,7 @@ mod tests {
     use std::path::Path;
 
     use super::render;
-    use crate::manifest::Trailer;
-    use crate::manifest_codec::ManifestFormat;
+    use crate::{manifest::Trailer, manifest_codec::ManifestFormat};
 
     // ast-grep-ignore: include-parent-path -- TODO(FRK-045)
     const EXAMPLE: &str = include_str!("../examples/fork.yaml");

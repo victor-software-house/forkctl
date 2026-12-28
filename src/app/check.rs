@@ -1,15 +1,14 @@
-use std::collections::HashSet;
-use std::path::Path;
-use std::result::Result as StdResult;
-use std::{fs, io};
+use std::{collections::HashSet, fs, io, path::Path, result::Result as StdResult};
 
 use super::App;
-use crate::error::{AppError, AppResult as Result, DomainError, InternalResultExt as _};
-use crate::ledger;
-use crate::manifest::{self, HistoryEvent, Manifest, Patch, RecoveryEvidence, RequiredText};
-use crate::process::{capture, run};
-use crate::protocol::{CheckArgs, CheckResult, CheckScope};
-use crate::state::{ActivePatchState, OperationState};
+use crate::{
+    error::{AppError, AppResult as Result, DomainError, InternalResultExt as _},
+    ledger,
+    manifest::{self, HistoryEvent, Manifest, Patch, RecoveryEvidence, RequiredText},
+    process::{capture, run},
+    protocol::{CheckArgs, CheckResult, CheckScope},
+    state::{ActivePatchState, OperationState},
+};
 
 macro_rules! ensure_check {
     ($condition:expr, $($message:tt)*) => {
@@ -45,10 +44,7 @@ impl App {
         // A check that cannot read what it inspects is a failed check, not an
         // internal crash.
         result.map_err(|error| match error {
-            AppError::Domain {
-                error: _,
-                causes: _,
-            } => error,
+            AppError::Domain(_) => error,
             AppError::Internal(internal) => DomainError::check_failed(internal.to_string()).into(),
         })
     }
@@ -72,10 +68,8 @@ impl App {
         self.require_clean()?;
         self.require_declared_branch()?;
         let manifest = self.manifest()?;
-        if active_patch == ActivePatchRule::Forbid
-            && let Some(active) = self.read_active()?
-        {
-            return Err(DomainError::active_patch_exists(active.name().to_owned()).into());
+        if active_patch == ActivePatchRule::Forbid {
+            self.require_no_active_patch()?;
         }
         self.check_remotes()?;
         for revision in [
@@ -192,22 +186,23 @@ impl App {
             .filter(|path| !patch.owns(path))
             .cloned()
             .collect::<Vec<_>>();
-        if !rejected.is_empty() {
-            return Err(DomainError::staged_scope_violation(name, rejected).into());
+        if rejected.is_empty() {
+            Ok(CheckResult {
+                scope: CheckScope::Staged,
+                ok: true,
+                patch: Some(name),
+                checked_paths: inventory.staged,
+                rejected_paths: Vec::new(),
+                findings: Vec::new(),
+                canonical_base: None,
+                stack_base: None,
+                patch_count: None,
+                declared_checks: None,
+                source_tree: None,
+            })
+        } else {
+            Err(DomainError::staged_scope_violation(name, rejected).into())
         }
-        Ok(CheckResult {
-            scope: CheckScope::Staged,
-            ok: true,
-            patch: Some(name),
-            checked_paths: inventory.staged,
-            rejected_paths: Vec::new(),
-            findings: Vec::new(),
-            canonical_base: None,
-            stack_base: None,
-            patch_count: None,
-            declared_checks: None,
-            source_tree: None,
-        })
     }
 
     pub(super) fn resolve_patch(&self, requested: Option<&str>) -> Result<(String, Patch)> {

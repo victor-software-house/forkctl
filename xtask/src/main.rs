@@ -13,8 +13,11 @@
     )
 )]
 
-use std::path::{Path, PathBuf};
-use std::{env, fs, process};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process,
+};
 
 const MIN_MISE_MARKER: &str = r#"min_version = ""#;
 const RUST_TOOL_MARKER: &str = r#"rust = { version = ""#;

@@ -6,13 +6,14 @@ use std::fs;
 use indoc::{formatdoc, indoc};
 use insta::assert_snapshot;
 
-use crate::common::github_mock::RecordedCall;
-use crate::common::lifecycle::{
-    PROPOSAL_REF, PROPOSAL_URL, change_source_patch, create_source_patch, proposal_fixture,
-    remote_proposal_tip, tag_off_branch_release, write_repo_file,
-};
 use crate::common::{
-    Fixture, git_capture, git_capture_dynamic, git_ok, git_ok_dynamic, json_output,
+    Fixture, git_capture, git_capture_dynamic, git_ok, git_ok_dynamic,
+    github_mock::RecordedCall,
+    json_output,
+    lifecycle::{
+        PROPOSAL_REF, PROPOSAL_URL, change_source_patch, create_source_patch, proposal_fixture,
+        remote_proposal_tip, tag_off_branch_release, write_repo_file,
+    },
     sha_snapshot_settings, snapshot_settings,
 };
 

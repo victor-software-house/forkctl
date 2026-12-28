@@ -14,7 +14,7 @@ Base: `{{ target_selector }}` (`{{ base_sha }}`)
 | Patch | Former commit | Original position | Reason |
 |:--|:--|--:|:--|
 {% for patch in disabled -%}
-| `{{ patch.name }}` | `{{ patch.commit }}` | {{ patch.position }} | {{ patch.reason }} |
+| `{{ patch.name }}` | `{{ patch.record.commit }}` | {{ patch.record.position }} | {{ patch.reason }} |
 {% else -%}
 | None | — | — | — |
 {% endfor %}

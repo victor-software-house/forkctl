@@ -3,8 +3,9 @@
 use indoc::indoc;
 use rstest::rstest;
 
-use crate::common::mise::MountedCatalog;
-use crate::common::{Fixture, assert_success, forkctl_command, git_ok, isolated_command};
+use crate::common::{
+    Fixture, assert_success, forkctl_command, git_ok, isolated_command, mise::MountedCatalog,
+};
 
 #[test]
 fn mounted_mise_proxy_preserves_help_output_exit_and_cwd() {

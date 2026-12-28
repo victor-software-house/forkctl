@@ -6,11 +6,12 @@ use std::fs;
 use indoc::{formatdoc, indoc};
 use insta::assert_snapshot;
 
-use crate::common::lifecycle::{
-    commit_stale_export, create_source_patch, install_lockfile_hook, stage_tracked_lockfile_patch,
-};
 use crate::common::{
     Fixture, assert_success, forkctl_command, git_capture, git_capture_dynamic, git_ok,
+    lifecycle::{
+        commit_stale_export, create_source_patch, install_lockfile_hook,
+        stage_tracked_lockfile_patch,
+    },
     read_manifest_json, snapshot_settings, stg_capture,
 };
 

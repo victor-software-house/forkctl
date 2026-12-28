@@ -4,9 +4,9 @@
 
 use std::process::Output;
 
-use crate::common::github_mock::MockGitHub;
-use crate::common::lifecycle::GITHUB_URL;
-use crate::common::{Fixture, forkctl_command, git_capture, git_ok};
+use crate::common::{
+    Fixture, forkctl_command, git_capture, git_ok, github_mock::MockGitHub, lifecycle::GITHUB_URL,
+};
 
 fn setup_github_remote(fixture: &Fixture) -> MockGitHub {
     let root = fixture.repo.parent().unwrap();

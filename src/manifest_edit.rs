@@ -7,11 +7,11 @@ use std::path::Path;
 use serde::Serialize;
 use yamled::{Document, Error as YamlError, Path as YamlPath, Position};
 
-use crate::error::{AppError, AppResult, DomainError};
-use crate::manifest::{
-    BaseTarget, Contracts, DisabledPatch, HistoryEvent, Manifest, Patch, PublishMode,
+use crate::{
+    error::{AppError, AppResult, DomainError},
+    manifest::{BaseTarget, Contracts, DisabledPatch, HistoryEvent, Manifest, Patch, PublishMode},
+    manifest_codec::ManifestFormat,
 };
-use crate::manifest_codec::ManifestFormat;
 
 #[derive(Debug, Clone)]
 pub(crate) enum ManifestEdit {

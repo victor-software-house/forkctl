@@ -3,13 +3,13 @@
 
 use indoc::indoc;
 
-use crate::common::lifecycle::{
-    add_manifest_comment, advance_downstream, advance_upstream, assert_manifest_comment,
-    assert_operation_present, create_source_patch,
-};
 use crate::common::{
     Fixture, assert_success, forkctl_command, git_capture, git_capture_dynamic, git_ok,
     git_ok_dynamic,
+    lifecycle::{
+        add_manifest_comment, advance_downstream, advance_upstream, assert_manifest_comment,
+        assert_operation_present, create_source_patch,
+    },
 };
 
 #[test]

@@ -167,9 +167,7 @@ fn present_response(response: &ApiResponse, update_notice: Option<&str>) -> Docu
             protocol_version: _,
             command,
             mode,
-            operation_id: _,
-            result,
-            notices,
+            outcome,
         } => {
             let mut document = Document::new().heading(format!("forkctl · {command}"));
             if *mode == ExecutionMode::Plan {
@@ -178,8 +176,8 @@ fn present_response(response: &ApiResponse, update_notice: Option<&str>) -> Docu
                     "mutation plan ready; no state changed",
                 ));
             }
-            document = append_result(document, result);
-            for notice in notices {
+            document = append_result(document, &outcome.result);
+            for notice in &outcome.notices {
                 document = document.notice(
                     UiNotice::new(NoticeLevel::Warning, notice.message.clone())
                         .code(format!("{:?}", notice.code)),
@@ -316,9 +314,9 @@ fn upgrade_fields(result: &UpgradeResult) -> Fields {
 fn rebase_fields(result: &RebaseResult) -> Fields {
     Fields::new()
         .row("target", result.selected_target.clone())
-        .row("old tip", result.old_tip.clone())
+        .row("old tip", result.recovery.0.old_tip.clone())
         .row("new tip", result.new_tip.clone())
-        .row("recovery", result.recovery_tag.clone())
+        .row("recovery", result.recovery.0.tag.clone())
         .row("report", result.report_path.clone())
         .row("dropped", display_list(&result.dropped_patches))
         .row("paths changed", display_list(&result.path_changed_patches))
@@ -346,20 +344,18 @@ fn append_publish(document: Document, result: &PublishResult) -> Document {
             .row("mode", result.mode.to_string())
             .row(
                 "publication",
-                if result.already_published {
-                    "already published".into()
-                } else if result.proposal_branch.is_some() {
-                    format!(
+                match (
+                    result.already_published,
+                    result.proposal_branch.as_deref(),
+                    result.fast_forward,
+                ) {
+                    (true, _, _) => "already published".into(),
+                    (false, Some(branch), _) => format!(
                         "proposal {}",
-                        result
-                            .proposal_url
-                            .as_deref()
-                            .unwrap_or_else(|| result.proposal_branch.as_deref().unwrap_or("open"))
-                    )
-                } else if result.fast_forward {
-                    "fast-forward".into()
-                } else {
-                    "leased rewrite".into()
+                        result.proposal_url.as_deref().unwrap_or(branch)
+                    ),
+                    (false, None, true) => "fast-forward".into(),
+                    (false, None, false) => "leased rewrite".into(),
                 },
             )
             .row(
@@ -384,21 +380,21 @@ fn append_status(document: Document, result: &StatusResult) -> Document {
                 format!(
                     "{} (declared {})",
                     result.current_branch.as_deref().unwrap_or("detached"),
-                    result.declared_branch
+                    result.downstream.0.branch
                 ),
             )
-            .row("publish", result.publish_mode.to_string())
+            .row("publish", result.downstream.0.publish.to_string())
             .row(
                 "downstream",
                 format!(
                     "{} {}",
-                    result.downstream_remote,
+                    result.downstream.0.remote,
                     result.downstream_sha.as_deref().unwrap_or("unavailable")
                 ),
             )
             .row(
                 "base",
-                format!("{} {}", result.selected_target, result.stack_base),
+                format!("{} {}", result.base.0.target.selector, result.base.0.stack),
             )
             .row(
                 "active",
@@ -407,9 +403,9 @@ fn append_status(document: Document, result: &StatusResult) -> Document {
                     .as_ref()
                     .map_or_else(|| "none".into(), |value| value.name().to_owned()),
             )
-            .row("staged", display_list(&result.staged))
-            .row("unstaged", display_list(&result.unstaged))
-            .row("untracked", display_list(&result.untracked))
+            .row("staged", display_list(&result.worktree.staged))
+            .row("unstaged", display_list(&result.worktree.unstaged))
+            .row("untracked", display_list(&result.worktree.untracked))
             .row(
                 "check",
                 if result.check.ok {

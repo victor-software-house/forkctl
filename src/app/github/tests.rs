@@ -1,9 +1,13 @@
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
-use ctl_core::cache::{Cache, CachePolicy, Clock};
-use ctl_core::forge::{AuthError, Token};
-use ctl_core::git::{PushError, RemoteRepo};
+use ctl_core::{
+    cache::{Cache, CachePolicy, Clock},
+    forge::{AuthError, Token},
+    git::{PushError, RemoteRepo},
+};
 use insta::assert_snapshot;
 use rstest::rstest;
 

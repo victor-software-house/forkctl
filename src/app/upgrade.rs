@@ -1,16 +1,15 @@
-use std::fs;
-use std::io::ErrorKind;
-use std::path::PathBuf;
+use std::{fs, io::ErrorKind, path::PathBuf};
 
 use serde_json::Value;
 
-use super::check::ActivePatchRule;
-use super::{App, write_atomic};
-use crate::error::{AppError, AppResult as Result, DomainError, InternalResultExt as _};
-use crate::manifest::SCHEMA;
-use crate::manifest_upgrade::{self, EARLIER_SCHEMA};
-use crate::protocol::{CommandResult, ExecutionMode, MutationPlan, UpgradeResult};
-use crate::state::ActivePatchState;
+use super::{App, check::ActivePatchRule, write_atomic};
+use crate::{
+    error::{AppError, AppResult as Result, DomainError, InternalResultExt as _},
+    manifest::SCHEMA,
+    manifest_upgrade::{self, EARLIER_SCHEMA},
+    protocol::{CommandResult, ExecutionMode, MutationPlan, UpgradeResult},
+    state::ActivePatchState,
+};
 
 impl App {
     /// Rewrite a schema 1 manifest in place as the current schema, then
@@ -32,14 +31,19 @@ impl App {
         if schema == u64::from(SCHEMA) {
             self.manifest()?;
             self.require_clean()?;
-            return Ok(CommandResult::Upgrade(UpgradeResult {
+            Ok(CommandResult::Upgrade(UpgradeResult {
                 from_schema: SCHEMA,
                 to_schema: SCHEMA,
                 generated_paths: Vec::new(),
                 check: None,
-            }));
+            }))
+        } else {
+            self.upgrade_from_earlier(&text, mode)
         }
-        let upgraded = manifest_upgrade::upgrade(self.manifest_format, &text, &self.manifest_path)?;
+    }
+
+    fn upgrade_from_earlier(&mut self, text: &str, mode: ExecutionMode) -> Result<CommandResult> {
+        let upgraded = manifest_upgrade::upgrade(self.manifest_format, text, &self.manifest_path)?;
         let manifest = self
             .manifest_format
             .parse(upgraded.as_bytes(), &self.manifest_path)
@@ -81,31 +85,32 @@ impl App {
             paths: Vec::new(),
             requires_confirmation: false,
         };
-        if mode == ExecutionMode::Plan {
-            return Ok(CommandResult::Plan(plan));
+        match mode {
+            ExecutionMode::Plan => Ok(CommandResult::Plan(plan)),
+            ExecutionMode::Execute => {
+                let generated = self.write_upgrade(active.as_deref())?;
+                let active_patch = if self.read_active()?.is_some() {
+                    ActivePatchRule::Allow
+                } else {
+                    ActivePatchRule::Forbid
+                };
+                let check = self.check_repository(active_patch)?;
+                Ok(CommandResult::Upgrade(UpgradeResult {
+                    from_schema: EARLIER_SCHEMA,
+                    to_schema: SCHEMA,
+                    generated_paths: generated
+                        .iter()
+                        .map(|path| {
+                            path.strip_prefix(&self.repo)
+                                .unwrap_or(path)
+                                .to_string_lossy()
+                                .into_owned()
+                        })
+                        .collect(),
+                    check: Some(check),
+                }))
+            }
         }
-
-        let generated = self.write_upgrade(active.as_deref())?;
-        let active_patch = if self.read_active()?.is_some() {
-            ActivePatchRule::Allow
-        } else {
-            ActivePatchRule::Forbid
-        };
-        let check = self.check_repository(active_patch)?;
-        Ok(CommandResult::Upgrade(UpgradeResult {
-            from_schema: EARLIER_SCHEMA,
-            to_schema: SCHEMA,
-            generated_paths: generated
-                .iter()
-                .map(|path| {
-                    path.strip_prefix(&self.repo)
-                        .unwrap_or(path)
-                        .to_string_lossy()
-                        .into_owned()
-                })
-                .collect(),
-            check: Some(check),
-        }))
     }
 
     /// Write the upgraded files and commit them to the bookkeeping patch.
@@ -166,19 +171,18 @@ impl App {
         };
         let mut value: Value =
             serde_json::from_slice(&bytes).internal(format!("parse {}", path.display()))?;
-        let metadata = value.get_mut("metadata").and_then(Value::as_object_mut);
-        let Some(metadata) = metadata else {
-            return Ok(None);
-        };
-        let Some(layer) = metadata.remove("kind") else {
-            return Ok(None);
-        };
-        metadata.insert("layer".into(), layer);
-        let state: ActivePatchState = serde_json::from_value(value)
-            .internal(format!("parse the upgraded {}", path.display()))?;
-        let mut upgraded =
-            serde_json::to_vec_pretty(&state).internal(format!("serialize {}", path.display()))?;
-        upgraded.push(b'\n');
-        Ok(Some(upgraded))
+        if let Some(metadata) = value.get_mut("metadata").and_then(Value::as_object_mut)
+            && let Some(layer) = metadata.remove("kind")
+        {
+            metadata.insert("layer".into(), layer);
+            let state: ActivePatchState = serde_json::from_value(value)
+                .internal(format!("parse the upgraded {}", path.display()))?;
+            let mut upgraded = serde_json::to_vec_pretty(&state)
+                .internal(format!("serialize {}", path.display()))?;
+            upgraded.push(b'\n');
+            Ok(Some(upgraded))
+        } else {
+            Ok(None)
+        }
     }
 }

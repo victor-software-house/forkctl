@@ -1,14 +1,18 @@
 //! In-process loopback GitHub REST + Git Smart HTTP v1 mock server backed by a
 //! real bare Git repository for `forkctl` lifecycle tests.
 
-use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::{
+    io::{BufRead, BufReader, ErrorKind, Read, Write},
+    net::{SocketAddr, TcpListener, TcpStream},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::{self, JoinHandle},
+    time::Duration,
+};
 
 use serde_json::{Value, json};
 
@@ -122,20 +126,28 @@ impl Drop for MockGitHub {
 }
 
 fn handle_connection(mut stream: TcpStream, state: &Arc<Mutex<SharedState>>) {
-    let Ok(cloned) = stream.try_clone() else {
+    let Some((method, target, body)) = read_http_request(&stream) else {
         return;
     };
-    let mut reader = BufReader::new(cloned);
+
+    let (status, content_type, resp_body) = dispatch(&method, &target, &body, state);
+    let header = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        resp_body.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(&resp_body);
+    let _ = stream.flush();
+}
+
+fn read_http_request(stream: &TcpStream) -> Option<(String, String, Vec<u8>)> {
+    let mut reader = BufReader::new(stream.try_clone().ok()?);
     let mut request_line = String::new();
-    if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
-        return;
-    }
-    let parts: Vec<&str> = request_line.split_whitespace().collect();
-    if parts.len() < 2 {
-        return;
-    }
-    let method = parts[0].to_owned();
-    let target = parts[1].to_owned();
+    let bytes_read = reader.read_line(&mut request_line).ok()?;
+    (bytes_read > 0).then_some(())?;
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next()?.to_owned();
+    let target = parts.next()?.to_owned();
     let mut content_length: usize = 0;
     let mut chunked = false;
     loop {
@@ -161,22 +173,12 @@ fn handle_connection(mut stream: TcpStream, state: &Arc<Mutex<SharedState>>) {
         read_chunked_body(&mut reader)
     } else if content_length > 0 {
         let mut buf = vec![0u8; content_length];
-        if reader.read_exact(&mut buf).is_err() {
-            return;
-        }
+        reader.read_exact(&mut buf).ok()?;
         buf
     } else {
         Vec::new()
     };
-
-    let (status, content_type, resp_body) = dispatch(&method, &target, &body, state);
-    let header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        resp_body.len()
-    );
-    let _ = stream.write_all(header.as_bytes());
-    let _ = stream.write_all(&resp_body);
-    let _ = stream.flush();
+    Some((method, target, body))
 }
 
 fn read_chunked_body(reader: &mut BufReader<TcpStream>) -> Vec<u8> {
@@ -221,75 +223,83 @@ fn dispatch(
         guard.bare_repo.clone()
     };
 
-    // 1. Smart HTTP info/refs
-    if method == "GET" && path.ends_with(".git/info/refs") && query == "service=git-receive-pack" {
-        let out = Command::new("git")
+    match (method, path, query) {
+        ("GET", p, "service=git-receive-pack") if p.ends_with(".git/info/refs") => {
+            handle_advertise_refs(&bare)
+        }
+        ("POST", p, _) if p.ends_with(".git/git-receive-pack") => {
+            handle_receive_pack(body, &bare, state)
+        }
+        _ => {
+            let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+            if let ["repos", owner, repo, rest @ ..] = segments.as_slice() {
+                let mut guard = state.lock().unwrap();
+                dispatch_repo_rest(method, owner, repo, rest, &json_body, &bare, &mut guard)
+            } else {
+                json_resp("404 Not Found", &json!({ "message": "Not Found" }))
+            }
+        }
+    }
+}
+
+fn handle_advertise_refs(bare: &Path) -> (&'static str, &'static str, Vec<u8>) {
+    let out = Command::new("git")
+        .args([
+            "receive-pack",
+            "--stateless-rpc",
+            "--advertise-refs",
+            bare.to_str().unwrap(),
+        ])
+        .output()
+        .expect("git receive-pack --advertise-refs");
+    let mut resp = Vec::new();
+    let header_line = b"# service=git-receive-pack\n";
+    let pkt_len = header_line.len() + 4;
+    resp.extend_from_slice(format!("{pkt_len:04x}").as_bytes());
+    resp.extend_from_slice(header_line);
+    resp.extend_from_slice(b"0000");
+    resp.extend_from_slice(&out.stdout);
+    (
+        "200 OK",
+        "application/x-git-receive-pack-advertisement",
+        resp,
+    )
+}
+
+fn handle_receive_pack(
+    body: &[u8],
+    bare: &Path,
+    state: &Arc<Mutex<SharedState>>,
+) -> (&'static str, &'static str, Vec<u8>) {
+    let race_ref = state.lock().unwrap().race_ref_before_push.take();
+    if let Some((ref_name, target_rev)) = race_ref {
+        let resolved = git_bare_stdout(bare, &["rev-parse", &target_rev]);
+        let _ = Command::new("git")
             .args([
-                "receive-pack",
-                "--stateless-rpc",
-                "--advertise-refs",
+                "--git-dir",
                 bare.to_str().unwrap(),
+                "update-ref",
+                &ref_name,
+                resolved.trim(),
             ])
-            .output()
-            .expect("git receive-pack --advertise-refs");
-        let mut resp = Vec::new();
-        let header_line = b"# service=git-receive-pack\n";
-        let pkt_len = header_line.len() + 4;
-        resp.extend_from_slice(format!("{pkt_len:04x}").as_bytes());
-        resp.extend_from_slice(header_line);
-        resp.extend_from_slice(b"0000");
-        resp.extend_from_slice(&out.stdout);
-        return (
-            "200 OK",
-            "application/x-git-receive-pack-advertisement",
-            resp,
-        );
+            .status();
     }
-
-    // 2. Smart HTTP git-receive-pack
-    if method == "POST" && path.ends_with(".git/git-receive-pack") {
-        let race_ref = state.lock().unwrap().race_ref_before_push.take();
-        if let Some((ref_name, target_rev)) = race_ref {
-            let resolved = git_bare_stdout(&bare, &["rev-parse", &target_rev]);
-            let _ = Command::new("git")
-                .args([
-                    "--git-dir",
-                    bare.to_str().unwrap(),
-                    "update-ref",
-                    &ref_name,
-                    resolved.trim(),
-                ])
-                .status();
-        }
-        let mut child = Command::new("git")
-            .args(["receive-pack", "--stateless-rpc", bare.to_str().unwrap()])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("spawn git receive-pack");
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(body);
-        }
-        let out = child.wait_with_output().expect("wait git receive-pack");
-        return (
-            "200 OK",
-            "application/x-git-receive-pack-result",
-            out.stdout,
-        );
+    let mut child = Command::new("git")
+        .args(["receive-pack", "--stateless-rpc", bare.to_str().unwrap()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn git receive-pack");
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(body);
     }
-
-    // 3. GitHub REST routes under /repos/{owner}/{repo}/...
-    let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
-    if segments.len() >= 3 && segments[0] == "repos" {
-        let owner = segments[1];
-        let repo = segments[2];
-        let rest = &segments[3..];
-        let mut guard = state.lock().unwrap();
-        return dispatch_repo_rest(method, owner, repo, rest, &json_body, &bare, &mut guard);
-    }
-
-    json_resp("404 Not Found", &json!({ "message": "Not Found" }))
+    let out = child.wait_with_output().expect("wait git receive-pack");
+    (
+        "200 OK",
+        "application/x-git-receive-pack-result",
+        out.stdout,
+    )
 }
 
 fn dispatch_repo_rest(
@@ -360,25 +370,20 @@ fn handle_create_ref(
     bare: &Path,
     guard: &SharedState,
 ) -> (&'static str, &'static str, Vec<u8>) {
-    if guard.fail_op.as_deref() == Some("git_create_ref") {
-        return json_resp(
-            "422 Unprocessable Entity",
-            &json!({ "message": "Reference already exists" }),
-        );
-    }
     let ref_name = body["ref"].as_str().unwrap_or("");
     let sha = body["sha"].as_str().unwrap_or("");
-    let exists = Command::new("git")
-        .args([
-            "--git-dir",
-            bare.to_str().unwrap(),
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            ref_name,
-        ])
-        .status()
-        .is_ok_and(|s| s.success());
+    let exists = guard.fail_op.as_deref() == Some("git_create_ref")
+        || Command::new("git")
+            .args([
+                "--git-dir",
+                bare.to_str().unwrap(),
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                ref_name,
+            ])
+            .status()
+            .is_ok_and(|s| s.success());
     if exists {
         return json_resp(
             "422 Unprocessable Entity",
@@ -395,21 +400,22 @@ fn handle_create_ref(
         ])
         .status()
         .expect("update-ref");
-    if !status.success() {
-        return json_resp(
+    if status.success() {
+        json_resp(
+            "201 Created",
+            &json!({
+                "ref": ref_name,
+                "node_id": "REF_mock",
+                "url": format!("https://api.github.com/repos/{owner}/{repo}/git/{ref_name}"),
+                "object": { "type": "commit", "sha": sha, "url": "" }
+            }),
+        )
+    } else {
+        json_resp(
             "422 Unprocessable Entity",
             &json!({ "message": "Reference update failed" }),
-        );
+        )
     }
-    json_resp(
-        "201 Created",
-        &json!({
-            "ref": ref_name,
-            "node_id": "REF_mock",
-            "url": format!("https://api.github.com/repos/{owner}/{repo}/git/{ref_name}"),
-            "object": { "type": "commit", "sha": sha, "url": "" }
-        }),
-    )
 }
 
 fn handle_patch_repo(

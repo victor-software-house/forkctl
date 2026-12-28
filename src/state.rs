@@ -1,8 +1,11 @@
+use bok::EnumStr;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::manifest::{BaseTarget, Patch, RecoveryEvidence};
-use crate::protocol::CaptureSource;
+use crate::{
+    manifest::{BaseTarget, DisabledPatch, Patch, RecoveryEvidence},
+    protocol::CaptureSource,
+};
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
@@ -22,7 +25,8 @@ impl ActivePatchState {
 }
 
 /// The command that started an operation, as its journal records it.
-#[derive(Debug, Clone, Copy, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, Deserialize, EnumStr, Eq, JsonSchema, PartialEq, Serialize)]
+#[bok(rename_all = "snake_case", copy)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum JournalCommand {
     PatchRefresh,
@@ -31,19 +35,6 @@ pub(crate) enum JournalCommand {
     PatchDisable,
     PatchEnable,
     Rebase,
-}
-
-impl JournalCommand {
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::PatchRefresh => "patch_refresh",
-            Self::PatchEdit => "patch_edit",
-            Self::PatchRemove => "patch_remove",
-            Self::PatchDisable => "patch_disable",
-            Self::PatchEnable => "patch_enable",
-            Self::Rebase => "rebase",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
@@ -73,10 +64,7 @@ pub(crate) enum OperationIntent {
         captured_paths: Vec<String>,
     },
     Transition {
-        patch: Patch,
-        commit: String,
-        position: usize,
-        reason: String,
+        record: DisabledPatch,
     },
 }
 

@@ -1,12 +1,10 @@
-use std::path::Path;
-use std::process::Output;
-use std::{env, fs};
+use std::{env, fs, path::Path, process::Output};
 
 use indoc::{formatdoc, indoc};
 
-use super::github_mock::{MockGitHub, RecordedCall};
 use super::{
     Fixture, capture, forkctl_command, git_capture, git_capture_dynamic, git_ok, git_ok_dynamic,
+    github_mock::{MockGitHub, RecordedCall},
     isolated_command,
 };
 

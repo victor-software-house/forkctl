@@ -1,25 +1,25 @@
 //! Native GitHub REST (`2026-03-10`) and Smart HTTP push helpers backed by
 //! `ctl-core`'s `ctl-git` and `ctl-forge` crates.
 
-use std::env;
-use std::path::Path;
-use std::result::Result as StdResult;
+use std::{env, path::Path, result::Result as StdResult};
 
-use ctl_core::cache::{Cache, CachePolicy, Clock, Lifetime};
-use ctl_core::forge::github::{
-    CreatePullRequest, GitHubClient, GitHubConfig, GitHubError, PullRequestDraft, PullRequestHead,
-    PullRequestSummary, UpdatePullRequest, git_http_credentials,
+use ctl_core::{
+    cache::{Cache, CachePolicy, Clock, Lifetime},
+    forge::{
+        AllowedHosts, AuthError, BlockingRunner, Token, TokenResolver,
+        github::{
+            CreatePullRequest, GitHubClient, GitHubConfig, GitHubError, PullRequestDraft,
+            PullRequestHead, PullRequestSummary, UpdatePullRequest, git_http_credentials,
+        },
+        hosts::is_loopback_http_url,
+        run_token_command,
+    },
+    git::{
+        AllowedHosts as GitAllowedHosts, HttpAuth, Lease, PushError, PushRequest, RemoteRepo,
+        discover as discover_git_repo, gix::ObjectId, parse_remote, push_ref,
+    },
+    text::{StrExt, normalize_host, redact_userinfo},
 };
-use ctl_core::forge::hosts::is_loopback_http_url;
-use ctl_core::forge::{
-    AllowedHosts, AuthError, BlockingRunner, Token, TokenResolver, run_token_command,
-};
-use ctl_core::git::gix::ObjectId;
-use ctl_core::git::{
-    AllowedHosts as GitAllowedHosts, HttpAuth, Lease, PushError, PushRequest, RemoteRepo,
-    discover as discover_git_repo, normalize_host, parse_remote, push_ref, redact_userinfo,
-};
-use ctl_core::text::StrExt;
 
 use crate::error::{AppError, AppResult as Result, DomainError};
 
@@ -68,14 +68,15 @@ pub(crate) fn require_allowed_remote(
         .into());
     };
     let hosts = base_allowed_hosts(allowed_host);
-    if hosts.validate_host(&parsed.host).is_err() {
-        return Err(DomainError::invalid_request(format!(
+    if hosts.validate_host(&parsed.host).is_ok() {
+        Ok(parsed)
+    } else {
+        Err(DomainError::invalid_request(format!(
             "downstream remote {remote} host {} is outside allowed GitHub hosts (pass --github-host or set FORKCTL_GITHUB_HOST to allow a GitHub Enterprise host); {context}",
             parsed.host
         ))
-        .into());
+        .into())
     }
-    Ok(parsed)
 }
 
 /// Builds a redirect-free GitHub REST client for `repo`, validating the host

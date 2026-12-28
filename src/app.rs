@@ -10,30 +10,33 @@ mod rebase;
 mod status;
 mod upgrade;
 
-use std::collections::HashSet;
-use std::ffi::{OsStr, OsString};
-use std::io::{ErrorKind, Write};
-use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
-use std::{env, fs, iter};
+use std::{
+    collections::HashSet,
+    env,
+    ffi::{OsStr, OsString},
+    fs,
+    io::{ErrorKind, Write},
+    iter,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use check::ActivePatchRule;
-use ctl_core::input;
-use ctl_core::text::StrExt;
+use ctl_core::{input, text::StrExt};
 use serde::de::DeserializeOwned;
 use tempfile::NamedTempFile;
 
-use crate::error::{AppError, AppResult as Result, DomainError, InternalResultExt as _};
-use crate::manifest::{
-    BaseTarget, Manifest, Patch, RecoveryEvidence, SCHEMA, TargetForm, Upstream,
+use crate::{
+    error::{AppError, AppResult as Result, DomainError, InternalResultExt as _},
+    ledger,
+    manifest::{self, BaseTarget, Manifest, Patch, RecoveryEvidence, SCHEMA, TargetForm, Upstream},
+    manifest_codec::ManifestFormat,
+    manifest_edit::{ManifestEdit, edit_yaml},
+    manifest_upgrade::{self, EARLIER_SCHEMA},
+    process::{capture, output, output_with_config, run, succeeds},
+    protocol::{CheckResult, WorktreeInventory},
+    state::{ActivePatchState, JournalCommand, OperationState, PatchCommitEvidence},
 };
-use crate::manifest_codec::ManifestFormat;
-use crate::manifest_edit::{ManifestEdit, edit_yaml};
-use crate::manifest_upgrade::EARLIER_SCHEMA;
-use crate::process::{capture, output, output_with_config, run, succeeds};
-use crate::protocol::CheckResult;
-use crate::state::{ActivePatchState, JournalCommand, OperationState, PatchCommitEvidence};
-use crate::{ledger, manifest, manifest_upgrade};
 
 const EXPORT_TEMPLATE: &str = include_str!("patchexport.tmpl");
 const APPEND_BRIDGE_MESSAGE_PREFIX: &str = "forkctl: keep published history ";
@@ -213,12 +216,11 @@ impl App {
             "{}/{}",
             manifest.downstream.remote, manifest.downstream.branch
         );
-        if tracking.as_deref() != Some(expected.as_str()) {
-            return Err(
-                DomainError::wrong_tracking(&actual, tracking.as_deref(), &expected).into(),
-            );
+        if tracking.as_deref() == Some(expected.as_str()) {
+            Ok(())
+        } else {
+            Err(DomainError::wrong_tracking(&actual, tracking.as_deref(), &expected).into())
         }
-        Ok(())
     }
 
     pub(super) fn current_branch(&self) -> Result<String> {
@@ -227,11 +229,10 @@ impl App {
             "git",
             ["symbolic-ref", "--quiet", "--short", "HEAD"],
         )
-        .map_err(|error| AppError::Domain {
-            error: Box::new(DomainError::invalid_request(
-                "repository is in detached HEAD state",
-            )),
-            causes: vec![error.to_string()],
+        .map_err(|error| {
+            DomainError::invalid_request("repository is in detached HEAD state")
+                .with_cause(error.to_string())
+                .into()
         })
     }
 
@@ -321,25 +322,28 @@ impl App {
             "git",
             ["cat-file", "-e", &format!("{}^{{commit}}", target.commit)],
         )?;
-        if let Some(object) = &target.tag_object {
-            if capture(&self.repo, "git", ["cat-file", "-t", object])? != "tag" {
-                return Err(AppError::internal_message(
-                    "recorded tag_object is not an annotated tag",
-                ));
-            }
+        let Some(object) = &target.tag_object else {
+            return Ok(());
+        };
+        if capture(&self.repo, "git", ["cat-file", "-t", object])? == "tag" {
             let peeled = capture(
                 &self.repo,
                 "git",
                 ["rev-parse", &format!("{object}^{{commit}}")],
             )?;
-            if peeled != target.commit {
-                return Err(AppError::internal_message(format!(
+            if peeled == target.commit {
+                Ok(())
+            } else {
+                Err(AppError::internal_message(format!(
                     "tag object peels to {peeled}, expected {}",
                     target.commit
-                )));
+                )))
             }
+        } else {
+            Err(AppError::internal_message(
+                "recorded tag_object is not an annotated tag",
+            ))
         }
-        Ok(())
     }
 
     pub(super) fn patches_above(&self, name: &str) -> Result<Vec<String>> {
@@ -809,37 +813,38 @@ impl App {
         .skip(1)
         .map(str::to_owned)
         .collect::<Vec<_>>();
-        let [stack_tip, previous_tip] = parents.as_slice() else {
-            return Ok(None);
-        };
-        let bridge_tree = capture(
-            &self.repo,
-            "git",
-            ["rev-parse", &format!("{revision}^{{tree}}")],
-        )?;
-        let stack_tree = capture(
-            &self.repo,
-            "git",
-            ["rev-parse", &format!("{stack_tip}^{{tree}}")],
-        )?;
-        Ok((stack_tree == bridge_tree).then(|| (stack_tip.clone(), previous_tip.clone())))
+        if let [stack_tip, previous_tip] = parents.as_slice() {
+            let bridge_tree = capture(
+                &self.repo,
+                "git",
+                ["rev-parse", &format!("{revision}^{{tree}}")],
+            )?;
+            let stack_tree = capture(
+                &self.repo,
+                "git",
+                ["rev-parse", &format!("{stack_tip}^{{tree}}")],
+            )?;
+            Ok((stack_tree == bridge_tree).then(|| (stack_tip.clone(), previous_tip.clone())))
+        } else {
+            Ok(None)
+        }
     }
 
     pub(super) fn normalize_append_bridge_head(&self) -> Result<Option<String>> {
         let head = capture(&self.repo, "git", ["rev-parse", "HEAD"])?;
-        let Ok(top) = capture(&self.repo, "stg", ["top"]) else {
+        let Some(stack_tip) = capture(&self.repo, "stg", ["top"])
+            .ok()
+            .and_then(|top| capture(&self.repo, "stg", ["id", &top]).ok())
+            .filter(|stack_tip| *stack_tip != head)
+        else {
             return Ok(None);
         };
-        let Ok(stack_tip) = capture(&self.repo, "stg", ["id", &top]) else {
-            return Ok(None);
-        };
-        if head == stack_tip
-            || self.append_bridge_stack_tip(&head)?.as_deref() != Some(stack_tip.as_str())
-        {
-            return Ok(None);
+        if self.append_bridge_stack_tip(&head)?.as_deref() == Some(stack_tip.as_str()) {
+            run(&self.repo, "git", ["reset", "--soft", &stack_tip])?;
+            Ok(Some(stack_tip))
+        } else {
+            Ok(None)
         }
-        run(&self.repo, "git", ["reset", "--soft", &stack_tip])?;
-        Ok(Some(stack_tip))
     }
 
     pub(super) fn create_operation(
@@ -973,13 +978,6 @@ pub(super) fn recovery_id(commit: &str) -> Result<String> {
     Ok(format!("{}-{short}", epoch.as_nanos()))
 }
 
-#[derive(Default)]
-pub(super) struct WorktreeInventory {
-    pub staged: Vec<String>,
-    pub unstaged: Vec<String>,
-    pub untracked: Vec<String>,
-}
-
 /// The remote-tracking ref that mirrors the declared upstream branch.
 pub(super) fn upstream_tracking_ref(upstream: &Upstream) -> Result<String> {
     let branch = upstream
@@ -1007,20 +1005,17 @@ pub(super) fn fetch_upstream(repo: &Path, upstream: &Upstream, output: FetchOutp
 }
 
 pub(super) fn resolve_target(repo: &Path, remote: &str, selector: &str) -> Result<BaseTarget> {
-    if selector.is_blank() {
-        return Err(DomainError::invalid_request("target is required").into());
-    }
-    let form = if manifest::is_full_sha(selector) {
-        TargetForm::Commit
-    } else if selector.starts_with("refs/heads/") {
-        TargetForm::Branch
-    } else if selector.starts_with("refs/tags/") {
-        TargetForm::Tag
-    } else {
-        return Err(DomainError::invalid_request(
-            "target must be a full refs/heads ref, refs/tags ref, or commit SHA",
-        )
-        .into());
+    let form = match selector {
+        s if s.is_blank() => return Err(DomainError::invalid_request("target is required").into()),
+        s if manifest::is_full_sha(s) => TargetForm::Commit,
+        s if s.starts_with("refs/heads/") => TargetForm::Branch,
+        s if s.starts_with("refs/tags/") => TargetForm::Tag,
+        _ => {
+            return Err(DomainError::invalid_request(
+                "target must be a full refs/heads ref, refs/tags ref, or commit SHA",
+            )
+            .into());
+        }
     };
     run(repo, "git", ["fetch", "--no-tags", remote, selector])?;
     let resolved = capture(repo, "git", ["rev-parse", "FETCH_HEAD^{commit}"])?;
@@ -1144,12 +1139,12 @@ fn restored_list_path(dir: &Path) -> PathBuf {
 }
 
 fn restore_workspace_bootstrap(repo: &Path) {
-    let Ok(dir) = git_private_path(repo, "forkctl/workspace") else {
+    let Some(dir) = git_private_path(repo, "forkctl/workspace")
+        .ok()
+        .filter(|dir| dir.is_dir())
+    else {
         return;
     };
-    if !dir.is_dir() {
-        return;
-    }
     let mut restored = Vec::new();
     for name in WORKSPACE_BOOTSTRAP_FILES {
         let dest = repo.join(name);

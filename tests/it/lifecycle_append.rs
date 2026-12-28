@@ -6,13 +6,14 @@ use std::env;
 use indoc::indoc;
 use insta::assert_snapshot;
 
-use crate::common::lifecycle::{
-    advance_downstream, advance_upstream, assert_operation_present, change_source_patch,
-    create_source_patch,
-};
 use crate::common::{
     Fixture, assert_success, forkctl_command, git_capture, git_capture_dynamic, git_ok,
-    git_ok_dynamic, json_output, sha_snapshot_settings, stg_capture, stg_top_commit,
+    git_ok_dynamic, json_output,
+    lifecycle::{
+        advance_downstream, advance_upstream, assert_operation_present, change_source_patch,
+        create_source_patch,
+    },
+    sha_snapshot_settings, stg_capture, stg_top_commit,
 };
 
 #[test]

@@ -1,16 +1,17 @@
-use std::collections::HashSet;
-use std::path::PathBuf;
-use std::{fs, iter};
+use std::{collections::HashSet, fs, iter, path::PathBuf};
 
-use super::check::ActivePatchRule;
-use super::{App, FetchOutput, write_atomic};
-use crate::error::{AppError, AppResult as Result, DomainError, InternalResultExt as _};
-use crate::manifest::{BaseTarget, DroppedPatch, HistoryEvent, PatchLayer, ReplayPathChange};
-use crate::manifest_edit::ManifestEdit;
-use crate::process::{capture, run};
-use crate::protocol::{CommandResult, ExecutionMode, MutationPlan, RebaseResult};
-use crate::report::{self, ExportEvidence, RebaseReport};
-use crate::state::{JournalCommand, OperationState, ReportEvidence};
+use super::{
+    App, FetchOutput, check::ActivePatchRule, operation::ensure_operation_eq, write_atomic,
+};
+use crate::{
+    error::{AppError, AppResult as Result, DomainError, InternalResultExt as _},
+    manifest::{BaseTarget, DroppedPatch, HistoryEvent, PatchLayer, ReplayPathChange},
+    manifest_edit::ManifestEdit,
+    process::{capture, run},
+    protocol::{CommandResult, ExecutionMode, MutationPlan, RebaseRecovery, RebaseResult},
+    report::{self, ExportEvidence, RebaseReport},
+    state::{JournalCommand, OperationState, ReportEvidence},
+};
 
 impl App {
     pub(crate) fn rebase(&mut self, selector: &str, mode: ExecutionMode) -> Result<CommandResult> {
@@ -37,9 +38,13 @@ impl App {
             paths: Vec::new(),
             requires_confirmation: false,
         };
-        if mode == ExecutionMode::Plan {
-            return Ok(CommandResult::Plan(plan));
+        match mode {
+            ExecutionMode::Plan => Ok(CommandResult::Plan(plan)),
+            ExecutionMode::Execute => self.execute_rebase(&target),
         }
+    }
+
+    fn execute_rebase(&mut self, target: &BaseTarget) -> Result<CommandResult> {
         let mut operation = self.create_operation(JournalCommand::Rebase, Some(target.clone()))?;
         operation.phase = "replaying".into();
         self.write_operation(&operation)?;
@@ -138,12 +143,9 @@ impl App {
         self.check_operation(&operation)?;
         Ok(RebaseResult {
             selected_target: target.selector,
-            old_base: operation.old_base,
-            old_tip: operation.old_tip,
+            recovery: RebaseRecovery(operation.recovery),
             new_base,
             new_tip,
-            recovery_tag: operation.recovery.tag,
-            recovery_tag_object: operation.recovery.tag_object,
             report_path: report_path.display().to_string(),
             report_object_id,
             dropped_patches: dropped.names,
@@ -156,39 +158,28 @@ impl App {
     }
 
     fn validate_rebase_continuation(&self, operation: &OperationState) -> Result<BaseTarget> {
-        if operation.command != JournalCommand::Rebase {
-            return Err(DomainError::operation_conflict(
-                "current operation is not rebase",
-                Some(operation),
-            )
-            .into());
-        }
+        ensure_operation_eq(
+            operation,
+            &operation.command,
+            &JournalCommand::Rebase,
+            || "current operation is not rebase".into(),
+        )?;
         let target = operation.target.clone().ok_or_else(|| {
             DomainError::operation_conflict("rebase operation has no target", Some(operation))
         })?;
-        if capture(&self.repo, "stg", ["series", "--unapplied", "--count"])? != "0" {
-            return Err(DomainError::operation_conflict(
-                "rebase is incomplete; apply all patches before continuing",
-                Some(operation),
-            )
-            .into());
-        }
+        let unapplied = capture(&self.repo, "stg", ["series", "--unapplied", "--count"])?;
+        ensure_operation_eq(operation, unapplied.as_str(), "0", || {
+            "rebase is incomplete; apply all patches before continuing".into()
+        })?;
         let new_base = capture(&self.repo, "stg", ["id", "{base}"])?;
-        if new_base != target.commit {
-            return Err(DomainError::operation_conflict(
-                format!("StGit base is {new_base}, expected {}", target.commit),
-                Some(operation),
-            )
-            .into());
-        }
+        ensure_operation_eq(operation, &new_base, &target.commit, || {
+            format!("StGit base is {new_base}, expected {}", target.commit)
+        })?;
         let bookkeeping = self.manifest()?.bookkeeping_patch.clone();
-        if capture(&self.repo, "stg", ["top"])? != bookkeeping {
-            return Err(DomainError::operation_conflict(
-                "bookkeeping patch must be top",
-                Some(operation),
-            )
-            .into());
-        }
+        let top = capture(&self.repo, "stg", ["top"])?;
+        ensure_operation_eq(operation, &top, &bookkeeping, || {
+            "bookkeeping patch must be top".into()
+        })?;
         Ok(target)
     }
 
@@ -337,11 +328,9 @@ impl App {
                 .target
                 .as_ref()
                 .map_or_else(|| "unknown".to_owned(), |target| target.selector.clone()),
-            old_base: operation.old_base.clone(),
-            old_tip: operation.old_tip.clone(),
+            recovery: operation.recovery.clone(),
             new_base: new_base.to_owned(),
             new_tip: new_tip.to_owned(),
-            recovery_tag: operation.recovery.tag.clone(),
             exports,
             range_diff: range.to_owned(),
         })

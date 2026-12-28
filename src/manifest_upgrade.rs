@@ -6,16 +6,17 @@
 //! schema 1. Both go, with this module, in the change that ends support for
 //! upgrading from forkctl 0.0.48.
 
-use std::cmp::Reverse;
-use std::path::Path;
+use std::{cmp::Reverse, path::Path};
 
 use ctl_core::input::Input;
 use serde_json::Value;
 use yamled::{Document, Path as YamlPath};
 
-use crate::error::{AppError, AppResult as Result, DomainError};
-use crate::manifest::{Manifest, SCHEMA};
-use crate::manifest_codec::ManifestFormat;
+use crate::{
+    error::{AppError, AppResult as Result, DomainError},
+    manifest::{Manifest, SCHEMA},
+    manifest_codec::ManifestFormat,
+};
 
 /// The schema this module upgrades from.
 pub(crate) const EARLIER_SCHEMA: u32 = 1;

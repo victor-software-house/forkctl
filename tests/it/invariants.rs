@@ -1,9 +1,11 @@
 //! Product invariants that hold across commands.
 
-use std::collections::BTreeSet;
-use std::ffi::OsStr;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    ffi::OsStr,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use indoc::{formatdoc, indoc};
 use serde_json::Value;
