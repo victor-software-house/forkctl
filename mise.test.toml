@@ -4,4 +4,4 @@
 # so cargo:stgit never tries to compile without a Rust toolchain.
 
 [tools]
-"cargo:stgit" = { version = "2.6.1", depends = ["rust"] }
+"cargo:stgit" = { version = "2.7.1", depends = ["rust"] }
