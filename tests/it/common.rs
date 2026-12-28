@@ -3,13 +3,15 @@ pub(crate) mod lifecycle;
 #[cfg(unix)]
 pub(crate) mod mise;
 
-use std::env;
-use std::ffi::OsStr;
-use std::fs::{self, Permissions};
-use std::io::Write;
-use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::{
+    env,
+    ffi::OsStr,
+    fs::{self, Permissions},
+    io::Write,
+    os::unix::fs::{PermissionsExt, symlink},
+    path::{Path, PathBuf},
+    process::{Command, Output, Stdio},
+};
 
 use ctl_core::input::Input;
 use indoc::formatdoc;

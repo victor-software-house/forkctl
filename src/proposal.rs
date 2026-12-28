@@ -1,8 +1,7 @@
 use anyhow::{Context, Result};
 use askama::Template;
 
-use crate::ledger::patch_layer;
-use crate::manifest::Manifest;
+use crate::{ledger::patch_layer, manifest::Manifest};
 
 const SHORT_COMMIT: usize = 12;
 
@@ -70,7 +69,7 @@ fn escape_inline(value: &str) -> String {
 #[cfg(test)]
 // ast-grep-ignore: inline-test-module -- TODO(FRK-045)
 mod tests {
-    use ctl_core::git::{parse_remote, redact_userinfo};
+    use ctl_core::{git::parse_remote, text::redact_userinfo};
     use rstest::rstest;
 
     #[rstest]

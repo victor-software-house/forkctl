@@ -1,10 +1,14 @@
 use std::path::{Path, PathBuf};
 
-use super::App;
-use super::check::ActivePatchRule;
-use crate::error::AppResult as Result;
-use crate::process;
-use crate::protocol::{CheckSummary, PatchSummary, StatusResult};
+use super::{App, check::ActivePatchRule};
+use crate::{
+    error::AppResult as Result,
+    process,
+    protocol::{
+        BaseStatus, CheckSummary, DownstreamStatus, PatchSummary, StatusResult, UpstreamStatus,
+    },
+    state::ActivePatchState,
+};
 
 impl App {
     pub(crate) fn status(&mut self) -> Result<StatusResult> {
@@ -22,57 +26,59 @@ impl App {
                 message: Some(format!("{error:#}")),
             },
         };
-        let inventory = self.worktree_inventory()?;
+        let worktree = self.worktree_inventory()?;
         let active = self.read_active()?;
-        let applied = series(self, "--applied");
-        let unapplied = series(self, "--unapplied");
-        let patches = manifest
-            .patches
-            .iter()
-            .map(|patch| PatchSummary {
-                name: patch.name.clone(),
-                layer: patch.layer,
-                state: if applied.contains(&patch.name) {
-                    "applied".into()
-                } else if unapplied.contains(&patch.name) {
-                    "unapplied".into()
-                } else {
-                    "missing".into()
-                },
-                commit: self.patch_commit(&patch.name).ok(),
-                active: active
-                    .as_ref()
-                    .is_some_and(|value| value.name() == patch.name),
-            })
-            .chain(manifest.disabled_patches.iter().map(|record| PatchSummary {
-                name: record.patch.name.clone(),
-                layer: record.patch.layer,
-                state: "disabled".into(),
-                commit: Some(record.commit.clone()),
-                active: false,
-            }))
-            .collect();
+        let patches = self.patch_summaries(active.as_ref())?;
         Ok(StatusResult {
             repository: self.repo.display().to_string(),
             manifest: self.manifest_path.display().to_string(),
             current_branch: self.current_branch().ok(),
-            declared_branch: manifest.downstream.branch.clone(),
-            publish_mode: manifest.downstream.publish,
-            downstream_remote: manifest.downstream.remote.clone(),
+            downstream: DownstreamStatus(manifest.downstream.clone()),
             downstream_sha: self.downstream_sha().ok(),
-            upstream_remote: manifest.upstream.remote.clone(),
-            upstream_fetch_ref: manifest.upstream.fetch_ref.clone(),
-            selected_target: manifest.base.target.selector.clone(),
-            canonical_base: manifest.base.canonical.clone(),
-            stack_base: manifest.base.stack.clone(),
+            upstream: UpstreamStatus(manifest.upstream.clone()),
+            base: BaseStatus(manifest.base.clone()),
             patches,
             active_patch: active,
-            staged: inventory.staged,
-            unstaged: inventory.unstaged,
-            untracked: inventory.untracked,
+            worktree,
             operation: self.read_operation()?,
             check,
         })
+    }
+
+    pub(super) fn patch_summaries(
+        &self,
+        active: Option<&ActivePatchState>,
+    ) -> Result<Vec<PatchSummary>> {
+        let manifest = self.manifest()?;
+        let applied = series(self, "--applied");
+        let unapplied = series(self, "--unapplied");
+        Ok(manifest
+            .patches
+            .iter()
+            .map(|patch| {
+                let state = if applied.contains(&patch.name) {
+                    "applied"
+                } else if unapplied.contains(&patch.name) {
+                    "unapplied"
+                } else {
+                    "missing"
+                };
+                PatchSummary::declared(
+                    patch.name.clone(),
+                    patch.layer,
+                    state,
+                    self.patch_commit(&patch.name).ok(),
+                    active,
+                )
+            })
+            .chain(manifest.disabled_patches.iter().map(|record| {
+                PatchSummary::disabled(
+                    record.patch.name.clone(),
+                    record.patch.layer,
+                    record.commit.clone(),
+                )
+            }))
+            .collect())
     }
 }
 

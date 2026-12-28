@@ -1,7 +1,6 @@
 //! Module boundaries: command and domain modules neither render nor print.
 
-use std::fs;
-use std::path::Path;
+use std::{fs, path::Path};
 
 use rstest::rstest;
 

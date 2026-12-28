@@ -1,9 +1,7 @@
 //! The command-line surface: help wrapping, completions, colour policy, and
 //! flags.
 
-use std::path::Path;
-use std::process::Output;
-use std::{fs, str};
+use std::{fs, path::Path, process::Output, str};
 
 use indoc::{formatdoc, indoc};
 use insta::assert_snapshot;

@@ -29,11 +29,13 @@ mod report;
 mod state;
 mod update;
 
-use std::ffi::OsString;
-use std::io::Read;
-use std::path::PathBuf;
-use std::process::ExitCode;
-use std::{env, io};
+use std::{
+    env,
+    ffi::OsString,
+    io::{self, Read},
+    path::PathBuf,
+    process::ExitCode,
+};
 
 use anyhow::{Context, Result};
 use app::App;
@@ -50,8 +52,10 @@ use protocol::{
     ApiError, ApiErrorCode, ApiInvocation, ApiRequest, ApiResponse, CommandResult, ErrorDetails,
     ExecutionMode, Outcome, PROTOCOL_VERSION,
 };
-use usage::Spec;
-use usage::complete::{CompleteOptions, complete};
+use usage::{
+    Spec,
+    complete::{CompleteOptions, complete},
+};
 
 const DEFAULT_MANIFEST: &str = "patches/fork.yaml";
 
@@ -135,9 +139,7 @@ fn execute_cli(cli: Cli) -> Result<Report> {
                     protocol_version: _,
                     command: _,
                     mode: _,
-                    operation_id: _,
-                    result: _,
-                    notices: _,
+                    outcome: _,
                 }
             )
             .then(|| (pretty && !quiet).then(update::available_notice).flatten())

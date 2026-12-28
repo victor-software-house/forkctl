@@ -1,16 +1,24 @@
-use std::fmt;
-
+mod args;
 mod schema;
+mod views;
 
-use clap::ValueEnum;
+pub(crate) use args::{
+    CheckArgs, CheckScope, ContractEditArgs, EmptyArgs, InitArgs, OperationAbortArgs,
+    PatchEditArgs, PatchName, PatchRefreshArgs, PatchTarget, PatchTransitionArgs, PublishArgs,
+    RebaseArgs,
+};
+use bok::EnumStr;
 pub(crate) use schema::{SchemaDocument, schema_document};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-use crate::manifest::{
-    BaseTarget, Check, Contracts, Patch, PatchLayer, PublishMode, RequiredText, Trailer,
+pub(crate) use views::{
+    BaseStatus, DownstreamStatus, OperationErrorDetails, RebaseRecovery, UpstreamStatus,
 };
-use crate::state::{ActivePatchState, OperationState};
+
+use crate::{
+    manifest::{BaseTarget, Check, Contracts, Patch, PatchLayer, PublishMode},
+    state::{ActivePatchState, OperationState},
+};
 
 pub(crate) const PROTOCOL_VERSION: u32 = 3;
 
@@ -46,7 +54,7 @@ pub(crate) enum ApiRequest {
     #[serde(rename = "patch.show")]
     PatchShow(PatchTarget),
     #[serde(rename = "patch.create")]
-    PatchCreate(PatchCreateArgs),
+    PatchCreate(Patch),
     #[serde(rename = "patch.select")]
     PatchSelect(PatchName),
     #[serde(rename = "patch.edit")]
@@ -115,135 +123,6 @@ impl ApiRequest {
     }
 }
 
-#[derive(Debug, Clone, Default, Deserialize, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct EmptyArgs {}
-
-#[derive(Debug, Clone, Default, Deserialize, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct InitArgs {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub upstream_remote: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub upstream_url: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub upstream_ref: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub downstream_remote: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub downstream_branch: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub base: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ledger: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exports: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bookkeeping_patch: Option<String>,
-    #[serde(default)]
-    pub bookkeeping_scope: Vec<String>,
-    #[serde(default)]
-    pub allow_base: Vec<String>,
-    #[serde(default)]
-    pub required_text: Vec<RequiredText>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub publish: Option<PublishMode>,
-    /// Optional command whose trimmed first line of stdout supplies a GitHub
-    /// token.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub github_token_cmd: Option<String>,
-    /// Additional allowed GitHub Enterprise hostname.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub github_host: Option<String>,
-    /// Skip updating the GitHub repository's `default_branch` during bootstrap.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub no_set_default_branch: bool,
-}
-
-impl InitArgs {
-    pub(crate) fn is_bootstrap(&self) -> bool {
-        self.upstream_remote.is_some()
-            || self.upstream_url.is_some()
-            || self.upstream_ref.is_some()
-            || self.downstream_remote.is_some()
-            || self.downstream_branch.is_some()
-            || self.base.is_some()
-            || self.ledger.is_some()
-            || self.exports.is_some()
-            || self.bookkeeping_patch.is_some()
-            || !self.bookkeeping_scope.is_empty()
-            || !self.allow_base.is_empty()
-            || !self.required_text.is_empty()
-            || self.publish.is_some()
-    }
-}
-
-#[derive(Debug, Clone, Copy, Deserialize, Eq, JsonSchema, PartialEq, Serialize, ValueEnum)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum CheckScope {
-    Repository,
-    Staged,
-}
-
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct CheckArgs {
-    pub scope: CheckScope,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub patch: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct PatchTarget {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub patch: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct PatchName {
-    pub patch: String,
-}
-
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct PatchTransitionArgs {
-    pub patch: String,
-    pub reason: String,
-}
-
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct PatchCreateArgs {
-    pub name: String,
-    pub layer: PatchLayer,
-    pub purpose: String,
-    pub upstream_status: String,
-    pub drop_when: String,
-    /// Extra commit trailers, written after `Drop-When` in this order.
-    #[serde(default)]
-    pub trailers: Vec<Trailer>,
-    pub scope: Vec<String>,
-    #[serde(default)]
-    pub checks: Vec<Check>,
-}
-
-impl From<PatchCreateArgs> for Patch {
-    fn from(value: PatchCreateArgs) -> Self {
-        Self {
-            name: value.name,
-            layer: value.layer,
-            purpose: value.purpose,
-            upstream_status: value.upstream_status,
-            drop_when: value.drop_when,
-            trailers: value.trailers,
-            scope: value.scope,
-            checks: value.checks,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 // ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
@@ -255,28 +134,6 @@ pub(crate) enum ScopeEdit {
         add: Vec<String>,
         remove: Vec<String>,
     },
-}
-
-#[derive(Debug, Clone, Default, Deserialize, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct PatchEditArgs {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub patch: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub layer: Option<PatchLayer>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub purpose: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub upstream_status: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub drop_when: Option<String>,
-    /// Replacement trailer list; an empty list removes every trailer.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub trailers: Option<Vec<Trailer>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scope: Option<ScopeEdit>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub checks: Option<CheckEdit>,
 }
 
 /// Replacement or additive edit of a patch's declared checks.
@@ -297,79 +154,15 @@ pub(crate) enum CaptureSource {
     Paths { pathspecs: Vec<String> },
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct PatchRefreshArgs {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub patch: Option<String>,
-    pub capture: CaptureSource,
-    /// Unapply patches above this one. Default is false: create a new top patch
-    /// instead.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub rewrite_below: bool,
-}
-
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ContractEditArgs {
-    #[serde(default)]
-    pub clear: bool,
-    #[serde(default)]
-    pub allow_base: Vec<String>,
-    #[serde(default)]
-    pub required_text: Vec<RequiredText>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub publish_mode: Option<PublishMode>,
-}
-
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct RebaseArgs {
-    pub onto: String,
-}
-
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct OperationAbortArgs {
-    pub confirmed: bool,
-}
-
-#[derive(Debug, Clone, Default, Deserialize, JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct PublishArgs {
-    /// Override the repository default for this invocation.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mode: Option<PublishMode>,
-    /// Persist a new repository default without publishing.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub set_default: Option<PublishMode>,
-    /// Promote an exact proposal instead of publishing HEAD.
-    #[serde(default)]
-    pub promote: bool,
-    /// Proposal branch, tag, or URL. Defaults to the repo's proposal branch.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub proposal: Option<String>,
-    /// Optional command whose trimmed first line of stdout supplies a GitHub
-    /// token.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub github_token_cmd: Option<String>,
-    /// Additional allowed GitHub Enterprise hostname.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub github_host: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
-// ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
 pub(crate) enum ApiResponse {
     Success {
         protocol_version: u32,
         command: String,
         mode: ExecutionMode,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        operation_id: Option<String>,
-        result: Box<CommandResult>,
-        notices: Vec<Notice>,
+        #[serde(flatten)]
+        outcome: Box<Outcome>,
     },
     Error {
         protocol_version: u32,
@@ -379,9 +172,8 @@ pub(crate) enum ApiResponse {
     },
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-// ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
 pub(crate) enum CommandResult {
     Init(InitResult),
     Status(Box<StatusResult>),
@@ -406,22 +198,27 @@ pub(crate) enum CommandResult {
     Plan(MutationPlan),
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct Outcome {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operation_id: Option<String>,
     pub result: CommandResult,
     pub notices: Vec<Notice>,
-    pub operation_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct Notice {
     pub code: NoticeCode,
     pub message: String,
     pub details: NoticeDetails,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, Copy, JsonSchema, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[expect(
+    dead_code,
+    reason = "protocol schema variants serialized for downstream consumers"
+)]
 pub(crate) enum NoticeCode {
     UpstreamPatchDropped,
     ActivePatchRetained,
@@ -429,9 +226,12 @@ pub(crate) enum NoticeCode {
     NoChangesCaptured,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-// ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
+#[expect(
+    dead_code,
+    reason = "protocol schema variants serialized for downstream consumers"
+)]
 pub(crate) enum NoticeDetails {
     None,
     Patch {
@@ -447,7 +247,7 @@ pub(crate) enum NoticeDetails {
     },
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct ApiError {
     pub code: ApiErrorCode,
     pub message: String,
@@ -457,7 +257,8 @@ pub(crate) struct ApiError {
     pub suggested_command: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, Copy, EnumStr, JsonSchema, Serialize)]
+#[bok(rename_all = "snake_case", copy)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ApiErrorCode {
     InvalidRequest,
@@ -481,35 +282,8 @@ pub(crate) enum ApiErrorCode {
     InternalError,
 }
 
-impl fmt::Display for ApiErrorCode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::InvalidRequest => "invalid_request",
-            Self::UnsupportedProtocol => "unsupported_protocol",
-            Self::RepositoryNotFound => "repository_not_found",
-            Self::ManifestInvalid => "manifest_invalid",
-            Self::DirtyWorktree => "dirty_worktree",
-            Self::ActivePatchRequired => "active_patch_required",
-            Self::ActivePatchExists => "active_patch_exists",
-            Self::PatchNotFound => "patch_not_found",
-            Self::StagedScopeViolation => "staged_scope_violation",
-            Self::CaptureConflict => "capture_conflict",
-            Self::OperationInProgress => "operation_in_progress",
-            Self::OperationConflict => "operation_conflict",
-            Self::CheckFailed => "check_failed",
-            Self::RemoteAdvanced => "remote_advanced",
-            Self::PublicationRejected => "publication_rejected",
-            Self::GithubAuthMissing => "github_auth_missing",
-            Self::GithubApiFailed => "github_api_failed",
-            Self::SubprocessFailed => "subprocess_failed",
-            Self::InternalError => "internal_error",
-        })
-    }
-}
-
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-// ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
 pub(crate) enum ErrorDetails {
     None,
     Paths {
@@ -521,12 +295,7 @@ pub(crate) enum ErrorDetails {
         available: Vec<String>,
         active: Option<String>,
     },
-    Operation {
-        operation_id: String,
-        command: String,
-        phase: String,
-        next_actions: Vec<String>,
-    },
+    Operation(Box<OperationErrorDetails>),
     Check {
         findings: Vec<CheckFinding>,
     },
@@ -550,14 +319,20 @@ pub(crate) enum ErrorDetails {
     },
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+impl ErrorDetails {
+    pub(crate) fn from_operation(operation: &OperationState) -> Self {
+        Self::Operation(Box::new(OperationErrorDetails(operation.clone())))
+    }
+}
+
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct CheckFinding {
     pub code: String,
     pub subject: String,
     pub message: String,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct CheckResult {
     pub scope: CheckScope,
     pub ok: bool,
@@ -572,7 +347,7 @@ pub(crate) struct CheckResult {
     pub source_tree: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct InitResult {
     pub created: bool,
     pub hydrated: bool,
@@ -582,36 +357,40 @@ pub(crate) struct InitResult {
     pub check: CheckResult,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, Default, JsonSchema, Serialize)]
+pub(crate) struct WorktreeInventory {
+    pub staged: Vec<String>,
+    pub unstaged: Vec<String>,
+    pub untracked: Vec<String>,
+}
+
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct StatusResult {
     pub repository: String,
     pub manifest: String,
     pub current_branch: Option<String>,
-    pub declared_branch: String,
-    pub publish_mode: PublishMode,
-    pub downstream_remote: String,
+    #[serde(flatten)]
+    pub downstream: DownstreamStatus,
     pub downstream_sha: Option<String>,
-    pub upstream_remote: String,
-    pub upstream_fetch_ref: String,
-    pub selected_target: String,
-    pub canonical_base: String,
-    pub stack_base: String,
+    #[serde(flatten)]
+    pub upstream: UpstreamStatus,
+    #[serde(flatten)]
+    pub base: BaseStatus,
     pub patches: Vec<PatchSummary>,
     pub active_patch: Option<ActivePatchState>,
-    pub staged: Vec<String>,
-    pub unstaged: Vec<String>,
-    pub untracked: Vec<String>,
+    #[serde(flatten)]
+    pub worktree: WorktreeInventory,
     pub operation: Option<OperationState>,
     pub check: CheckSummary,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct CheckSummary {
     pub ok: bool,
     pub message: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct PatchSummary {
     pub name: String,
     pub layer: PatchLayer,
@@ -620,13 +399,42 @@ pub(crate) struct PatchSummary {
     pub active: bool,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+impl PatchSummary {
+    pub(crate) fn declared(
+        name: String,
+        layer: PatchLayer,
+        state: &'static str,
+        commit: Option<String>,
+        active: Option<&ActivePatchState>,
+    ) -> Self {
+        let active = active.is_some_and(|value| value.name() == name);
+        Self {
+            name,
+            layer,
+            state: state.to_owned(),
+            commit,
+            active,
+        }
+    }
+
+    pub(crate) fn disabled(name: String, layer: PatchLayer, commit: String) -> Self {
+        Self {
+            name,
+            layer,
+            state: "disabled".into(),
+            commit: Some(commit),
+            active: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct PatchListResult {
     pub patches: Vec<PatchSummary>,
     pub active_patch: Option<ActivePatchState>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct PatchShowResult {
     pub patch: Patch,
     pub commit: Option<String>,
@@ -635,18 +443,18 @@ pub(crate) struct PatchShowResult {
     pub active: bool,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct PatchCreateResult {
     pub active_patch: ActivePatchState,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct PatchSelectResult {
     pub previous: Option<ActivePatchState>,
     pub active_patch: ActivePatchState,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct PatchEditResult {
     pub patch: Patch,
     pub old_commit: String,
@@ -655,7 +463,7 @@ pub(crate) struct PatchEditResult {
     pub check: CheckResult,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct PatchRefreshResult {
     pub patch: String,
     pub capture: CaptureSource,
@@ -666,13 +474,13 @@ pub(crate) struct PatchRefreshResult {
     pub check: CheckResult,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct PatchFinishResult {
     pub patch: String,
     pub check: CheckResult,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct PatchTransitionResult {
     pub patch: String,
     pub commit: String,
@@ -681,7 +489,7 @@ pub(crate) struct PatchTransitionResult {
     pub check: CheckResult,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct ContractEditResult {
     pub contracts: Contracts,
     pub generated_paths: Vec<String>,
@@ -690,7 +498,7 @@ pub(crate) struct ContractEditResult {
 
 /// What `upgrade` changed. A manifest already at the current schema reports
 /// equal schemas, no generated paths, and no check.
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct UpgradeResult {
     pub from_schema: u32,
     pub to_schema: u32,
@@ -698,7 +506,7 @@ pub(crate) struct UpgradeResult {
     pub check: Option<CheckResult>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, Default, JsonSchema, Serialize)]
 pub(crate) struct MutationPlan {
     pub command: String,
     pub reads: Vec<String>,
@@ -709,15 +517,13 @@ pub(crate) struct MutationPlan {
     pub requires_confirmation: bool,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct RebaseResult {
     pub selected_target: String,
-    pub old_base: String,
-    pub old_tip: String,
+    #[serde(flatten)]
+    pub recovery: RebaseRecovery,
     pub new_base: String,
     pub new_tip: String,
-    pub recovery_tag: String,
-    pub recovery_tag_object: String,
     pub report_path: String,
     pub report_object_id: String,
     pub dropped_patches: Vec<String>,
@@ -725,7 +531,7 @@ pub(crate) struct RebaseResult {
     pub check: CheckResult,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, Default, JsonSchema, Serialize)]
 pub(crate) struct PublishResult {
     pub branch: String,
     pub head: String,
@@ -741,18 +547,18 @@ pub(crate) struct PublishResult {
     pub proposal_url: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct OperationStatusResult {
     pub operation: Option<OperationState>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct OperationContinueResult {
     pub operation: Option<OperationState>,
     pub result: Option<Box<CommandResult>>,
 }
 
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 pub(crate) struct OperationAbortResult {
     pub operation_id: String,
     pub restored_tip: String,
@@ -762,9 +568,9 @@ pub(crate) struct OperationAbortResult {
 impl Outcome {
     pub(crate) fn new(result: CommandResult) -> Self {
         Self {
+            operation_id: None,
             result,
             notices: Vec::new(),
-            operation_id: None,
         }
     }
 }
@@ -775,9 +581,7 @@ impl ApiResponse {
             protocol_version: PROTOCOL_VERSION,
             command: command.to_owned(),
             mode,
-            operation_id: outcome.operation_id,
-            result: Box::new(outcome.result),
-            notices: outcome.notices,
+            outcome: Box::new(outcome),
         }
     }
 

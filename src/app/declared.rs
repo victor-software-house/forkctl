@@ -1,11 +1,15 @@
-use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::{
+    ffi::OsStr,
+    path::{Path, PathBuf},
+};
 
 use super::App;
-use crate::error::{AppResult as Result, DomainError, InternalResultExt as _};
-use crate::manifest::{Check, CheckStage, Patch, scope_matches};
-use crate::process::{capture, command, run};
-use crate::protocol::CheckFinding;
+use crate::{
+    error::{AppResult as Result, DomainError, InternalResultExt as _},
+    manifest::{Check, CheckStage, Patch, scope_matches},
+    process::{capture, command, run},
+    protocol::CheckFinding,
+};
 
 /// Longest command line forkctl will hand to the shell after expanding
 /// `{files}`.
@@ -125,28 +129,29 @@ fn run_check(
         .output()
         .internal(format!("run check {} of patch {}", check.name, patch.name))?;
     if output.status.success() {
-        return Ok(None);
+        Ok(None)
+    } else {
+        let mut diagnostics = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        if diagnostics.is_empty() {
+            String::from_utf8_lossy(&output.stdout)
+                .trim()
+                .clone_into(&mut diagnostics);
+        }
+        let status = output
+            .status
+            .code()
+            .map_or_else(|| "signal".to_owned(), |code| code.to_string());
+        Ok(Some(CheckFinding {
+            code: "check_command_failed".into(),
+            subject: format!("{}: {}", patch.name, check.name),
+            message: format!(
+                "`{}` exited {status} over {} file(s){}",
+                check.run,
+                files.len(),
+                diagnostics_suffix(&diagnostics)
+            ),
+        }))
     }
-    let mut diagnostics = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-    if diagnostics.is_empty() {
-        String::from_utf8_lossy(&output.stdout)
-            .trim()
-            .clone_into(&mut diagnostics);
-    }
-    let status = output
-        .status
-        .code()
-        .map_or_else(|| "signal".to_owned(), |code| code.to_string());
-    Ok(Some(CheckFinding {
-        code: "check_command_failed".into(),
-        subject: format!("{}: {}", patch.name, check.name),
-        message: format!(
-            "`{}` exited {status} over {} file(s){}",
-            check.run,
-            files.len(),
-            diagnostics_suffix(&diagnostics)
-        ),
-    }))
 }
 
 struct CheckLayer {

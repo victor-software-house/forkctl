@@ -1,10 +1,14 @@
-use std::ffi::{OsStr, OsString};
-use std::io::{self, ErrorKind, Read, Write};
-use std::path::Path;
-use std::process::{Command, Output, Stdio};
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
+use std::{
+    ffi::{OsStr, OsString},
+    io::{self, ErrorKind, Read, Write},
+    path::Path,
+    process::{Command, Output, Stdio},
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+};
 
 use crate::error::{AppError, AppResult, DomainError, InternalResultExt as _};
 
@@ -232,8 +236,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::env;
-    use std::sync::Mutex;
+    use std::{env, sync::Mutex};
 
     use super::{OperatorOutput, run, run_operator, set_stream_operator_output};
 

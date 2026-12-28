@@ -1,20 +1,42 @@
-use std::ffi::OsString;
-use std::iter;
-use std::path::Path;
+use std::{ffi::OsString, iter, path::Path};
 
-use ctl_core::git::Lease;
+use ctl_core::git::{Lease, RemoteRepo};
 
-use super::check::ActivePatchRule;
-use super::github::{self, GitHubOptions, SmartHttpPush};
-use super::{App, FetchOutput, fetch_upstream, resolve_target, upstream_tracking_ref};
-use crate::error::{AppError, AppResult as Result, DomainError, InternalResultExt as _};
-use crate::manifest;
-use crate::manifest::{
-    Base, BaseTarget, Contracts, Documents, Downstream, Manifest, Patch, PatchLayer, SCHEMA,
-    TargetForm, Upstream,
+use super::{
+    App, FetchOutput,
+    check::ActivePatchRule,
+    fetch_upstream,
+    github::{self, GitHubOptions, SmartHttpPush},
+    resolve_target, upstream_tracking_ref,
 };
-use crate::process::{capture, run, run_operator};
-use crate::protocol::{CommandResult, ExecutionMode, InitArgs, InitResult, MutationPlan};
+use crate::{
+    error::{AppError, AppResult as Result, DomainError, InternalResultExt as _},
+    manifest::{
+        self, Base, BaseTarget, Contracts, Documents, Downstream, Manifest, Patch, PatchLayer,
+        SCHEMA, TargetForm, Upstream,
+    },
+    process::{capture, run, run_operator},
+    protocol::{CommandResult, ExecutionMode, InitArgs, InitResult, MutationPlan},
+};
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+enum DownstreamBranchState {
+    Create,
+    Existing,
+}
+
+struct BootstrapExecution<'a> {
+    manifest: Manifest,
+    patch: Patch,
+    target: BaseTarget,
+    downstream_ref: String,
+    downstream_tracking: String,
+    downstream_state: DownstreamBranchState,
+    captured: Vec<String>,
+    github_options: GitHubOptions<'a>,
+    github_target: Option<RemoteRepo>,
+    skip_default_branch: bool,
+}
 
 impl App {
     pub(crate) fn init(&mut self, args: InitArgs, mode: ExecutionMode) -> Result<CommandResult> {
@@ -61,64 +83,23 @@ impl App {
                 scope.push(path);
             }
         }
-        // Untracked files inside the bookkeeping scope, such as the mise
-        // configuration that mounts the fork task, join the bookkeeping
-        // patch. Every other change still refuses.
-        let inventory = self.worktree_inventory()?;
-        let exports_prefix = format!("{}/", exports.trim_end_matches('/'));
-        let (captured, untracked_outside): (Vec<String>, Vec<String>) =
-            inventory.untracked.into_iter().partition(|path| {
-                // Bootstrap writes the manifest, the ledger, and the exports
-                // itself, so an existing untracked file at any
-                // of those paths is not captured: it would be
-                // overwritten, or fail the export check after mutation.
-                *path != manifest_relative
-                    && *path != ledger
-                    && !path.starts_with(&exports_prefix)
-                    && scope
-                        .iter()
-                        .any(|pattern| manifest::scope_matches(pattern, path))
-            });
-        let mut blocking = inventory.staged;
-        blocking.extend(inventory.unstaged);
-        blocking.extend(untracked_outside);
-        if !blocking.is_empty() {
-            blocking.sort();
-            blocking.dedup();
-            return Err(DomainError::dirty_worktree(blocking).into());
-        }
-        if self.current_branch()? != downstream_branch {
-            return Err(DomainError::invalid_request(format!(
-                "current branch must equal downstream branch {downstream_branch}"
-            ))
-            .into());
-        }
-        if !self.stg_series()?.is_empty() {
-            return Err(DomainError::invalid_request(
-                "bootstrap requires no existing StGit patches",
-            )
-            .into());
-        }
-
-        ensure_remote(&self.repo, &upstream_remote, &upstream_url)?;
-        run(
-            &self.repo,
-            "git",
-            ["remote", "set-url", "--push", &upstream_remote, "DISABLED"],
+        let captured = self.prepare_bootstrap_captures(
+            &manifest_relative,
+            &ledger,
+            &exports,
+            &scope,
+            &downstream_branch,
         )?;
-        let target = resolve_target(&self.repo, &upstream_remote, &base)?;
-        let head = capture(&self.repo, "git", ["rev-parse", "HEAD"])?;
-        if head != target.commit {
-            return Err(DomainError::invalid_request(format!(
-                "bootstrap HEAD is {head}, expected base {}",
-                target.commit
-            ))
-            .into());
-        }
+        let (target, head) = self.resolve_bootstrap_base(&upstream_remote, &upstream_url, &base)?;
         let downstream_ref = format!("refs/heads/{downstream_branch}");
-        let create_downstream = self
+        let downstream_state = if self
             .remote_ref_sha_if_present(&downstream_remote, &downstream_ref)?
-            .is_none();
+            .is_some()
+        {
+            DownstreamBranchState::Existing
+        } else {
+            DownstreamBranchState::Create
+        };
         let patch = Patch {
             name: bookkeeping_patch.clone(),
             layer: PatchLayer::Tooling,
@@ -142,50 +123,38 @@ impl App {
                 url: upstream_url,
                 fetch_ref: upstream_ref,
             },
-            base: Base {
-                target: target.clone(),
-                canonical: target.commit.clone(),
-                stack: target.commit.clone(),
-            },
+            base: Base::at_target(target.clone()),
             documents: Documents { ledger, exports },
             bookkeeping_patch: bookkeeping_patch.clone(),
             patches: vec![patch.clone()],
             disabled_patches: Vec::new(),
             history: Vec::new(),
-            contracts: Contracts {
-                allow_base: args.allow_base,
-                required_text: args.required_text,
-            },
+            contracts: Contracts::new(args.allow_base, args.required_text),
         };
         manifest
             .validate(&self.repo, &self.manifest_path)
             .internal("validate bootstrapped manifest")?;
         // A release tag may sit off the upstream branch. Canonical is where the
-        // base meets that branch, as rebase records it, and the tag's
-        // own commits are drift that allow_base must cover. Both are
-        // settled before anything is pushed or written.
+        // base meets that branch, as rebase records it, and the tag's own
+        // commits are drift that allow_base must cover. Both are settled
+        // before anything is pushed or written.
         fetch_upstream(&self.repo, &manifest.upstream, FetchOutput::Quiet)?;
         let upstream_tracking = upstream_tracking_ref(&manifest.upstream)?;
-        manifest.base.canonical = match capture(
+        manifest.base.canonical = capture(
             &self.repo,
             "git",
             ["merge-base", &target.commit, &upstream_tracking],
-        ) {
-            Ok(canonical) => canonical,
+        )
+        .map_err(|error| match error {
             // git merge-base exits non-zero when the two commits share no
             // history.
-            Err(AppError::Domain {
-                error: _,
-                causes: _,
-            }) => {
-                return Err(DomainError::invalid_request(format!(
-                    "base {} shares no history with {upstream_tracking}",
-                    target.commit
-                ))
-                .into());
-            }
-            Err(error) => return Err(error),
-        };
+            AppError::Domain(_) => DomainError::invalid_request(format!(
+                "base {} shares no history with {upstream_tracking}",
+                target.commit
+            ))
+            .into(),
+            AppError::Internal(_) => error,
+        })?;
         self.check_allowed_diff(
             &manifest.base.canonical,
             &target.commit,
@@ -199,7 +168,7 @@ impl App {
         let mut writes = vec![
             manifest_relative,
             manifest.documents.ledger.clone(),
-            bookkeeping_patch.clone(),
+            bookkeeping_patch,
             format!(
                 "branch.{}.merge tracking {downstream_tracking}",
                 manifest.downstream.branch
@@ -225,7 +194,7 @@ impl App {
             .and_then(|url| github::parse_allowed_remote(url, github_options.host));
         let mut hooks = vec!["commit-msg and pre-commit via StGit".to_owned()];
         let mut ref_updates = Vec::new();
-        if create_downstream {
+        if downstream_state == DownstreamBranchState::Create {
             if github_target.is_none() {
                 hooks.push("git push creating the downstream branch".into());
             }
@@ -243,14 +212,108 @@ impl App {
             paths: patch.scope.clone(),
             requires_confirmation: false,
         };
-        if mode == ExecutionMode::Plan {
-            return Ok(CommandResult::Plan(plan));
+        match mode {
+            ExecutionMode::Plan => Ok(CommandResult::Plan(plan)),
+            ExecutionMode::Execute => self.execute_bootstrap(BootstrapExecution {
+                manifest,
+                patch,
+                target,
+                downstream_ref,
+                downstream_tracking,
+                downstream_state,
+                captured,
+                github_options,
+                github_target,
+                skip_default_branch: args.no_set_default_branch,
+            }),
         }
-        let tracking_ref = format!("refs/remotes/{downstream_tracking}");
-        if let Some(gh_repo) = github_target {
-            let needs_github = create_downstream || !args.no_set_default_branch;
-            if needs_github {
-                let client = github::build_client(&gh_repo, github_options)?;
+    }
+
+    fn prepare_bootstrap_captures(
+        &self,
+        manifest_relative: &str,
+        ledger: &str,
+        exports: &str,
+        scope: &[String],
+        downstream_branch: &str,
+    ) -> Result<Vec<String>> {
+        // Untracked files inside the bookkeeping scope, such as the mise
+        // configuration that mounts the fork task, join the bookkeeping
+        // patch. Every other change still refuses.
+        let inventory = self.worktree_inventory()?;
+        let exports_prefix = format!("{}/", exports.trim_end_matches('/'));
+        let (captured, untracked_outside): (Vec<String>, Vec<String>) =
+            inventory.untracked.into_iter().partition(|path| {
+                // Bootstrap writes the manifest, the ledger, and the exports
+                // itself, so an existing untracked file at any of those paths
+                // is not captured: it would be overwritten, or fail the export
+                // check after mutation.
+                *path != manifest_relative
+                    && *path != ledger
+                    && !path.starts_with(&exports_prefix)
+                    && scope
+                        .iter()
+                        .any(|pattern| manifest::scope_matches(pattern, path))
+            });
+        let mut blocking = inventory.staged;
+        blocking.extend(inventory.unstaged);
+        blocking.extend(untracked_outside);
+        if !blocking.is_empty() {
+            blocking.sort();
+            blocking.dedup();
+            return Err(DomainError::dirty_worktree(blocking).into());
+        }
+        if self.current_branch()? == downstream_branch {
+            if self.stg_series()?.is_empty() {
+                Ok(captured)
+            } else {
+                Err(
+                    DomainError::invalid_request("bootstrap requires no existing StGit patches")
+                        .into(),
+                )
+            }
+        } else {
+            Err(DomainError::invalid_request(format!(
+                "current branch must equal downstream branch {downstream_branch}"
+            ))
+            .into())
+        }
+    }
+
+    fn resolve_bootstrap_base(
+        &self,
+        upstream_remote: &str,
+        upstream_url: &str,
+        base: &str,
+    ) -> Result<(BaseTarget, String)> {
+        ensure_remote(&self.repo, upstream_remote, upstream_url)?;
+        run(
+            &self.repo,
+            "git",
+            ["remote", "set-url", "--push", upstream_remote, "DISABLED"],
+        )?;
+        let target = resolve_target(&self.repo, upstream_remote, base)?;
+        let head = capture(&self.repo, "git", ["rev-parse", "HEAD"])?;
+        if head == target.commit {
+            Ok((target, head))
+        } else {
+            Err(DomainError::invalid_request(format!(
+                "bootstrap HEAD is {head}, expected base {}",
+                target.commit
+            ))
+            .into())
+        }
+    }
+
+    fn sync_downstream_branch(
+        &self,
+        ctx: &BootstrapExecution<'_>,
+        tracking_ref: &str,
+    ) -> Result<()> {
+        let create_downstream = ctx.downstream_state == DownstreamBranchState::Create;
+        if let Some(gh_repo) = &ctx.github_target {
+            if create_downstream || !ctx.skip_default_branch {
+                let client = github::build_client(gh_repo, ctx.github_options)?;
                 let runner = github::blocking_runner()?;
                 if create_downstream {
                     github::create_branch_on_github(
@@ -258,69 +321,44 @@ impl App {
                         &client,
                         SmartHttpPush {
                             repo_dir: &self.repo,
-                            remote_name: &manifest.downstream.remote,
-                            target: &gh_repo,
-                            ref_name: &downstream_ref,
-                            new_oid_hex: &target.commit,
+                            remote_name: &ctx.manifest.downstream.remote,
+                            target: gh_repo,
+                            ref_name: &ctx.downstream_ref,
+                            new_oid_hex: &ctx.target.commit,
                             lease: Lease::ExpectAbsent,
-                            options: github_options,
+                            options: ctx.github_options,
                         },
                     )?;
                 }
-                if !args.no_set_default_branch {
+                if !ctx.skip_default_branch {
                     github::ensure_default_branch(
                         &runner,
                         &client,
-                        &gh_repo,
-                        &manifest.downstream.branch,
+                        gh_repo,
+                        &ctx.manifest.downstream.branch,
                     )?;
                 }
             }
             if create_downstream {
-                run(
+                return run(
                     &self.repo,
                     "git",
-                    ["update-ref", &tracking_ref, &target.commit],
-                )?;
-            } else {
-                run(
-                    &self.repo,
-                    "git",
-                    [
-                        "fetch",
-                        "--quiet",
-                        "--no-tags",
-                        &manifest.downstream.remote,
-                        &format!("+{downstream_ref}:{tracking_ref}"),
-                    ],
-                )?;
+                    ["update-ref", tracking_ref, &ctx.target.commit],
+                );
             }
-        } else {
+        } else if create_downstream {
             // The downstream branch starts at the exact base, so the first
             // publish is a plain fast-forward. The empty lease requires that
             // the branch still does not exist.
-            if create_downstream {
-                run_operator(
-                    &self.repo,
-                    "git",
-                    [
-                        "push",
-                        "--progress",
-                        &format!("--force-with-lease={downstream_ref}:"),
-                        &manifest.downstream.remote,
-                        &format!("{}:{downstream_ref}", target.commit),
-                    ],
-                )?;
-            }
-            run(
+            run_operator(
                 &self.repo,
                 "git",
                 [
-                    "fetch",
-                    "--quiet",
-                    "--no-tags",
-                    &manifest.downstream.remote,
-                    &format!("+{downstream_ref}:{tracking_ref}"),
+                    "push",
+                    "--progress",
+                    &format!("--force-with-lease={}:", ctx.downstream_ref),
+                    &ctx.manifest.downstream.remote,
+                    &format!("{}:{}", ctx.target.commit, ctx.downstream_ref),
                 ],
             )?;
         }
@@ -328,23 +366,40 @@ impl App {
             &self.repo,
             "git",
             [
+                "fetch",
+                "--quiet",
+                "--no-tags",
+                &ctx.manifest.downstream.remote,
+                &format!("+{}:{tracking_ref}", ctx.downstream_ref),
+            ],
+        )
+    }
+
+    fn execute_bootstrap(&mut self, ctx: BootstrapExecution<'_>) -> Result<CommandResult> {
+        let tracking_ref = format!("refs/remotes/{}", ctx.downstream_tracking);
+        self.sync_downstream_branch(&ctx, &tracking_ref)?;
+        run(
+            &self.repo,
+            "git",
+            [
                 "branch",
-                &format!("--set-upstream-to={downstream_tracking}"),
-                &manifest.downstream.branch,
+                &format!("--set-upstream-to={}", ctx.downstream_tracking),
+                &ctx.manifest.downstream.branch,
             ],
         )?;
-        self.write_new_manifest(manifest)?;
+        let bookkeeping_patch = ctx.manifest.bookkeeping_patch.clone();
+        self.write_new_manifest(ctx.manifest)?;
         let ledger_path = self.write_ledger()?;
         run(&self.repo, "stg", ["init"])?;
         run(
             &self.repo,
             "stg",
-            ["new", "--message", &patch.message(), &bookkeeping_patch],
+            ["new", "--message", &ctx.patch.message(), &bookkeeping_patch],
         )?;
         let mut add = vec![OsString::from("add"), OsString::from("--")];
         add.push(self.manifest_path.as_os_str().to_owned());
         add.push(ledger_path.as_os_str().to_owned());
-        add.extend(captured.iter().map(OsString::from));
+        add.extend(ctx.captured.iter().map(OsString::from));
         run(&self.repo, "git", add)?;
         run(&self.repo, "stg", ["refresh", "--index"])?;
         let check = self.check_repository(ActivePatchRule::Forbid)?;
@@ -352,7 +407,7 @@ impl App {
             created: true,
             hydrated: false,
             manifest: self.manifest_path.display().to_string(),
-            base_target: target,
+            base_target: ctx.target,
             bookkeeping_commit: self.patch_commit(&bookkeeping_patch)?,
             check,
         }))

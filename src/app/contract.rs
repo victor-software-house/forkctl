@@ -1,10 +1,9 @@
-use super::App;
-use super::check::ActivePatchRule;
-use crate::error::{AppResult as Result, DomainError};
-use crate::manifest::Contracts;
-use crate::manifest_edit::ManifestEdit;
-use crate::protocol::{
-    CommandResult, ContractEditArgs, ContractEditResult, ExecutionMode, MutationPlan,
+use super::{App, check::ActivePatchRule};
+use crate::{
+    error::{AppResult as Result, DomainError},
+    manifest::Contracts,
+    manifest_edit::ManifestEdit,
+    protocol::{CommandResult, ContractEditArgs, ContractEditResult, ExecutionMode, MutationPlan},
 };
 
 impl App {
@@ -74,26 +73,27 @@ impl App {
                 .collect(),
             requires_confirmation: args.clear,
         };
-        if mode == ExecutionMode::Plan {
-            return Ok(CommandResult::Plan(plan));
+        match mode {
+            ExecutionMode::Plan => Ok(CommandResult::Plan(plan)),
+            ExecutionMode::Execute => {
+                self.edit_manifest(edits)?;
+                let generated = self.write_generated()?;
+                self.refresh_bookkeeping(&generated)?;
+                let check = self.check_repository(ActivePatchRule::Forbid)?;
+                Ok(CommandResult::ContractEdit(ContractEditResult {
+                    contracts,
+                    generated_paths: generated
+                        .iter()
+                        .map(|path| {
+                            path.strip_prefix(&self.repo)
+                                .unwrap_or(path)
+                                .to_string_lossy()
+                                .into_owned()
+                        })
+                        .collect(),
+                    check,
+                }))
+            }
         }
-
-        self.edit_manifest(edits)?;
-        let generated = self.write_generated()?;
-        self.refresh_bookkeeping(&generated)?;
-        let check = self.check_repository(ActivePatchRule::Forbid)?;
-        Ok(CommandResult::ContractEdit(ContractEditResult {
-            contracts,
-            generated_paths: generated
-                .iter()
-                .map(|path| {
-                    path.strip_prefix(&self.repo)
-                        .unwrap_or(path)
-                        .to_string_lossy()
-                        .into_owned()
-                })
-                .collect(),
-            check,
-        }))
     }
 }

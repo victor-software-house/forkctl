@@ -1,22 +1,23 @@
-use std::error::Error as StdError;
-use std::ffi::OsString;
-use std::fmt::{self, Display};
-use std::path::Path;
-use std::process::Output;
+use std::{
+    error::Error as StdError,
+    ffi::OsString,
+    fmt::{self, Display},
+    path::Path,
+    process::Output,
+};
 
 use anyhow::Error as AnyhowError;
 
-use crate::protocol::{ApiError, ApiErrorCode, CheckFinding, ErrorDetails};
-use crate::state::OperationState;
+use crate::{
+    protocol::{ApiError, ApiErrorCode, CheckFinding, ErrorDetails},
+    state::OperationState,
+};
 
 pub(crate) type AppResult<T> = Result<T, AppError>;
 
 #[derive(Debug)]
 pub(crate) enum AppError {
-    Domain {
-        error: Box<DomainError>,
-        causes: Vec<String>,
-    },
+    Domain(Box<DomainError>),
     Internal(AnyhowError),
 }
 
@@ -35,9 +36,9 @@ impl AppError {
     pub(crate) fn context(self, context: impl Into<String>) -> Self {
         let context = context.into();
         match self {
-            Self::Domain { error, mut causes } => {
-                causes.insert(0, context);
-                Self::Domain { error, causes }
+            Self::Domain(mut error) => {
+                error.push_cause(context);
+                Self::Domain(error)
             }
             Self::Internal(error) => Self::Internal(error.context(context)),
         }
@@ -45,7 +46,7 @@ impl AppError {
 
     pub(crate) fn to_api_error(&self) -> ApiError {
         match self {
-            Self::Domain { error, causes } => error.to_api_error(causes.clone()),
+            Self::Domain(error) => error.to_api_error(),
             Self::Internal(error) => ApiError {
                 code: ApiErrorCode::InternalError,
                 message: error.to_string(),
@@ -60,17 +61,14 @@ impl AppError {
 
 impl From<DomainError> for AppError {
     fn from(error: DomainError) -> Self {
-        Self::Domain {
-            error: Box::new(error),
-            causes: Vec::new(),
-        }
+        Self::Domain(Box::new(error))
     }
 }
 
 impl Display for AppError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Domain { error, causes: _ } => error.fmt(f),
+            Self::Domain(error) => error.fmt(f),
             Self::Internal(error) => error.fmt(f),
         }
     }
@@ -97,13 +95,7 @@ where
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct DomainError {
-    code: ApiErrorCode,
-    message: String,
-    details: ErrorDetails,
-    retryable: bool,
-    suggested_command: Option<String>,
-}
+pub(crate) struct DomainError(ApiError);
 
 impl DomainError {
     pub(crate) fn invalid_request(message: impl Into<String>) -> Self {
@@ -221,12 +213,7 @@ impl DomainError {
         Self::new(
             ApiErrorCode::OperationInProgress,
             format!("operation {} is in progress", operation.id),
-            ErrorDetails::Operation {
-                operation_id: operation.id.clone(),
-                command: format!("{:?}", operation.command).to_lowercase(),
-                phase: operation.phase.clone(),
-                next_actions: operation.next_actions.clone(),
-            },
+            ErrorDetails::from_operation(operation),
         )
         .suggest("forkctl operation status")
     }
@@ -248,12 +235,7 @@ impl DomainError {
         message: impl Into<String>,
         operation: Option<&OperationState>,
     ) -> Self {
-        let details = operation.map_or(ErrorDetails::None, |operation| ErrorDetails::Operation {
-            operation_id: operation.id.clone(),
-            command: format!("{:?}", operation.command).to_lowercase(),
-            phase: operation.phase.clone(),
-            next_actions: operation.next_actions.clone(),
-        });
+        let details = operation.map_or(ErrorDetails::None, ErrorDetails::from_operation);
         Self::new(ApiErrorCode::OperationConflict, message, details)
             .suggest("forkctl operation status")
     }
@@ -282,7 +264,7 @@ impl DomainError {
         Self::new(
             ApiErrorCode::PublicationRejected,
             "remote rejected atomic publication",
-            error.details.clone(),
+            error.0.details.clone(),
         )
     }
 
@@ -291,11 +273,11 @@ impl DomainError {
         restoration: impl Display,
     ) -> Self {
         let mut combined = publication.clone();
-        combined.message = format!(
+        combined.0.message = format!(
             "{}; also failed to restore local stack: {restoration}",
-            publication.message
+            publication.0.message
         );
-        combined.retryable = false;
+        combined.0.retryable = false;
         combined
     }
 
@@ -372,48 +354,51 @@ impl DomainError {
     /// Marks a failure that happened after the proposal branch was pushed.
     /// Rerunning the proposal is safe, so the error is retryable.
     pub(crate) fn after_proposal_push(mut self, proposal_branch: &str) -> Self {
-        self.message = format!(
+        self.0.message = format!(
             "proposal branch {proposal_branch} was pushed, but its pull request was not updated: {}",
-            self.message
+            self.0.message
         );
         self.retryable().suggest("forkctl publish --propose")
     }
 
+    pub(crate) fn with_cause(mut self, cause: impl Into<String>) -> Self {
+        self.0.causes.push(cause.into());
+        self
+    }
+
+    pub(crate) fn push_cause(&mut self, cause: String) {
+        self.0.causes.insert(0, cause);
+    }
+
     fn new(code: ApiErrorCode, message: impl Into<String>, details: ErrorDetails) -> Self {
-        Self {
+        Self(ApiError {
             code,
             message: message.into(),
+            causes: Vec::new(),
             details,
             retryable: false,
             suggested_command: None,
-        }
+        })
     }
 
     fn retryable(mut self) -> Self {
-        self.retryable = true;
+        self.0.retryable = true;
         self
     }
 
     fn suggest(mut self, command: impl Into<String>) -> Self {
-        self.suggested_command = Some(command.into());
+        self.0.suggested_command = Some(command.into());
         self
     }
 
-    pub(crate) fn to_api_error(&self, causes: Vec<String>) -> ApiError {
-        ApiError {
-            code: self.code,
-            message: self.message.clone(),
-            causes,
-            details: self.details.clone(),
-            retryable: self.retryable,
-            suggested_command: self.suggested_command.clone(),
-        }
+    pub(crate) fn to_api_error(&self) -> ApiError {
+        self.0.clone()
     }
 }
 
 impl Display for DomainError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.message)
+        f.write_str(&self.0.message)
     }
 }
 
@@ -436,7 +421,7 @@ mod tests {
         );
         let combined =
             DomainError::publication_restoration_failed(&publication, "git reset --soft failed")
-                .to_api_error(Vec::new());
+                .to_api_error();
 
         assert!(matches!(combined.code, ApiErrorCode::RemoteAdvanced));
         assert!(!combined.retryable);

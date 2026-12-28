@@ -3,12 +3,13 @@
 
 use std::fs;
 
-use crate::common::lifecycle::{
-    add_manifest_comment, assert_manifest_comment, commit_stale_export, create_source_patch,
-};
 use crate::common::{
     Fixture, git_capture, git_capture_dynamic, git_ok, git_ok_dynamic, isolated_command,
-    json_output, read_manifest_json, stg_capture,
+    json_output,
+    lifecycle::{
+        add_manifest_comment, assert_manifest_comment, commit_stale_export, create_source_patch,
+    },
+    read_manifest_json, stg_capture,
 };
 
 #[test]

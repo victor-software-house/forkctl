@@ -6,12 +6,12 @@ use std::fs;
 use indoc::indoc;
 use insta::assert_snapshot;
 
-use crate::common::lifecycle::{
-    add_manifest_comment, advance_upstream, assert_manifest_comment, create_source_patch,
-    write_schema_1_bookkeeping,
-};
 use crate::common::{
     Fixture, git_capture, git_capture_dynamic, git_ok, git_ok_dynamic, isolated_command,
+    lifecycle::{
+        add_manifest_comment, advance_upstream, assert_manifest_comment, create_source_patch,
+        write_schema_1_bookkeeping,
+    },
     repo_snapshot_settings, stg_capture, stg_ok_dynamic,
 };
 

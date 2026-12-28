@@ -1,13 +1,13 @@
 use anyhow::{Context, Result};
 use askama::Template;
 
+use crate::manifest::RecoveryEvidence;
+
 pub(crate) struct RebaseReport {
     pub target: String,
-    pub old_base: String,
-    pub old_tip: String,
+    pub recovery: RecoveryEvidence,
     pub new_base: String,
     pub new_tip: String,
-    pub recovery_tag: String,
     pub exports: Vec<ExportEvidence>,
     pub range_diff: String,
 }
@@ -38,11 +38,11 @@ struct ExportRow {
 pub(crate) fn render(report: RebaseReport) -> Result<String> {
     let mut output = RebaseReportTemplate {
         target: escape_inline(&report.target),
-        old_base: escape_inline(&report.old_base),
-        old_tip: escape_inline(&report.old_tip),
+        old_base: escape_inline(&report.recovery.old_base),
+        old_tip: escape_inline(&report.recovery.old_tip),
         new_base: escape_inline(&report.new_base),
         new_tip: escape_inline(&report.new_tip),
-        recovery_tag: escape_inline(&report.recovery_tag),
+        recovery_tag: escape_inline(&report.recovery.tag),
         exports: report
             .exports
             .into_iter()
@@ -75,11 +75,14 @@ mod tests {
     fn renders_no_exports_and_range_diff() {
         let output = render(RebaseReport {
             target: "refs/tags/v1".into(),
-            old_base: "a".repeat(40),
-            old_tip: "b".repeat(40),
+            recovery: RecoveryEvidence {
+                tag: "vsh/pre-sync".into(),
+                tag_object: "0".repeat(40),
+                old_base: "a".repeat(40),
+                old_tip: "b".repeat(40),
+            },
             new_base: "c".repeat(40),
             new_tip: "d".repeat(40),
-            recovery_tag: "vsh/pre-sync".into(),
             exports: Vec::new(),
             range_diff: indoc! {"
                 1: old

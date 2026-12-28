@@ -1,11 +1,12 @@
 //! Full CLI surface snapshot suite (`--help`, `skill`, and `describe`) for
 //! `forkctl`.
 
-use std::collections::BTreeSet;
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
 
-use ctl_core::catalog::SurfaceCase;
-use ctl_core::fixture::{SurfaceRunner, assert_surface_snapshots};
+use ctl_core::{
+    catalog::SurfaceCase,
+    fixture::{SurfaceRunner, assert_surface_snapshots},
+};
 use serde_json::Value;
 
 use crate::common::empty_dir;

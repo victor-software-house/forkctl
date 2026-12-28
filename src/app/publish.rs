@@ -1,25 +1,29 @@
-use ctl_core::git::gix::ObjectId;
-use ctl_core::git::{Lease, RemoteRepo};
+use ctl_core::git::{Lease, RemoteRepo, gix::ObjectId};
 
-use super::check::ActivePatchRule;
-use super::github::{self, GitHubOptions, ProposalPrSpec, SmartHttpPush};
-use super::{App, recovery_id};
-use crate::error::{AppError, AppResult as Result, DomainError, InternalResultExt as _};
-use crate::manifest::{PublishMode, RecoveryEvidence};
-use crate::manifest_edit::ManifestEdit;
-use crate::process::{capture, run, run_operator, succeeds};
-use crate::proposal;
-use crate::protocol::{CommandResult, ExecutionMode, MutationPlan, PublishArgs, PublishResult};
+use super::{
+    App,
+    check::ActivePatchRule,
+    github::{self, GitHubOptions, ProposalPrSpec, SmartHttpPush},
+    operation::ensure_operation_eq,
+    recovery_id,
+};
+use crate::{
+    error::{AppError, AppResult as Result, DomainError, InternalResultExt as _},
+    manifest::{PublishMode, RecoveryEvidence},
+    manifest_edit::ManifestEdit,
+    process::{capture, run, run_operator, succeeds},
+    proposal,
+    protocol::{CommandResult, ExecutionMode, MutationPlan, PublishArgs, PublishResult},
+    state::OperationState,
+};
 
 const READY_TO_PUBLISH: &str = "ready_to_publish";
 
 struct Publication {
-    head: String,
-    remote_sha: String,
+    result: PublishResult,
     downstream_ref: String,
     lease: String,
     branch_refspec: String,
-    fast_forward: bool,
     remote_append: bool,
     operation_recovery: Option<RecoveryEvidence>,
     prepared_recovery: Option<RecoveryEvidence>,
@@ -46,21 +50,20 @@ impl App {
             }
         }
         if args.promote {
-            return self.publish_promote(args, mode);
-        }
-        match args.mode.unwrap_or(self.manifest()?.downstream.publish) {
-            PublishMode::Rewrite => self.publish_rewrite(mode),
-            PublishMode::Append => self.publish_append(mode),
-            PublishMode::Propose => self.publish_propose(args, mode),
+            self.publish_promote(args, mode)
+        } else {
+            match args.mode.unwrap_or(self.manifest()?.downstream.publish) {
+                PublishMode::Rewrite => self.publish_rewrite(mode),
+                PublishMode::Append => self.publish_append(mode),
+                PublishMode::Propose => self.publish_propose(args, mode),
+            }
         }
     }
 
     fn persist_publish_mode(&mut self, publish: PublishMode, mode: ExecutionMode) -> Result<()> {
         self.require_clean()?;
         self.require_declared_branch()?;
-        if let Some(active) = self.read_active()? {
-            return Err(DomainError::active_patch_exists(active.name().to_owned()).into());
-        }
+        self.require_no_active_patch()?;
         if mode == ExecutionMode::Plan {
             return Ok(());
         }
@@ -87,9 +90,7 @@ impl App {
                 reads: vec![self.manifest_path.display().to_string()],
                 writes: vec![self.manifest_path.display().to_string()],
                 hooks: vec!["bookkeeping refresh".into()],
-                ref_updates: Vec::new(),
-                paths: Vec::new(),
-                requires_confirmation: false,
+                ..MutationPlan::default()
             }));
         }
         let head = capture(&self.repo, "git", ["rev-parse", "HEAD"])?;
@@ -99,26 +100,26 @@ impl App {
             already_published: true,
             fast_forward: true,
             mode: publish,
-            recovery_tags: Vec::new(),
-            pushed_refs: Vec::new(),
-            expected_lease: String::new(),
-            proposal_branch: None,
-            proposal_url: None,
+            ..PublishResult::default()
         }))
+    }
+
+    fn is_already_published(&self, publication: &Publication) -> Result<bool> {
+        Ok(publication.result.expected_lease == publication.result.head
+            && (!publication.clears_operation
+                || self.operation_recovery_is_published(publication)?))
     }
 
     fn publish_rewrite(&self, mode: ExecutionMode) -> Result<CommandResult> {
         let publication = self.preflight_publication(PublishMode::Rewrite)?;
-        if publication.remote_sha == publication.head
-            && (!publication.clears_operation
-                || self.operation_recovery_is_published(&publication)?)
-        {
-            return self.already_published(&publication, PublishMode::Rewrite, mode);
+        if self.is_already_published(&publication)? {
+            self.already_published(&publication, mode)
+        } else {
+            match mode {
+                ExecutionMode::Plan => Ok(CommandResult::Plan(publication_plan(&publication))),
+                ExecutionMode::Execute => self.execute_publication(&publication),
+            }
         }
-        if mode == ExecutionMode::Plan {
-            return Ok(CommandResult::Plan(publication_plan(&publication)));
-        }
-        self.execute_publication(&publication, PublishMode::Rewrite)
     }
 
     fn publish_append(&self, mode: ExecutionMode) -> Result<CommandResult> {
@@ -127,74 +128,69 @@ impl App {
         }
         let mut publication = self.preflight_publication(PublishMode::Append)?;
         let remote_has_append = publication.remote_append;
-        let append_bridge = !publication.fast_forward;
+        let append_bridge = !publication.result.fast_forward;
         if append_bridge {
             publication.prepared_recovery = None;
             publication.overwritten_tip = None;
         }
         if remote_has_append {
-            publication.head.clone_from(&publication.remote_sha);
-            publication.branch_refspec =
-                format!("{}:{}", publication.remote_sha, publication.downstream_ref);
-            publication.fast_forward = true;
+            publication
+                .result
+                .head
+                .clone_from(&publication.result.expected_lease);
+            publication.branch_refspec = format!(
+                "{}:{}",
+                publication.result.expected_lease, publication.downstream_ref
+            );
+            publication.result.fast_forward = true;
         }
-        if publication.remote_sha == publication.head
-            && (!publication.clears_operation
-                || self.operation_recovery_is_published(&publication)?)
-        {
-            return self.already_published(&publication, PublishMode::Append, mode);
+        if self.is_already_published(&publication)? {
+            return self.already_published(&publication, mode);
         }
-        if mode == ExecutionMode::Plan {
-            return Ok(CommandResult::Plan(publication_plan(&publication)));
+        match mode {
+            ExecutionMode::Plan => Ok(CommandResult::Plan(publication_plan(&publication))),
+            ExecutionMode::Execute if remote_has_append || !append_bridge => {
+                self.execute_publication(&publication)
+            }
+            ExecutionMode::Execute => self.execute_append_bridge(&mut publication),
         }
-        if remote_has_append {
-            return self.execute_publication(&publication, PublishMode::Append);
-        }
-        let stack_tip = publication.head.clone();
-        if append_bridge {
-            let short = publication
-                .remote_sha
-                .get(..12)
-                .unwrap_or(&publication.remote_sha);
-            let message = format!("forkctl: keep published history {short}");
-            run(
-                &self.repo,
-                "git",
-                [
-                    "merge",
-                    "-s",
-                    "ours",
-                    "--no-ff",
-                    "-m",
-                    &message,
-                    &publication.remote_sha,
-                ],
-            )?;
-            publication.head = capture(&self.repo, "git", ["rev-parse", "HEAD"])?;
-            publication.branch_refspec = format!("HEAD:{}", publication.downstream_ref);
-            publication.fast_forward = true;
-        }
-        let result = self.execute_publication(&publication, PublishMode::Append);
-        if !append_bridge {
-            return result;
-        }
+    }
+
+    fn execute_append_bridge(&self, publication: &mut Publication) -> Result<CommandResult> {
+        let stack_tip = publication.result.head.clone();
+        let short = publication
+            .result
+            .expected_lease
+            .get(..12)
+            .unwrap_or(&publication.result.expected_lease);
+        let message = format!("forkctl: keep published history {short}");
+        run(
+            &self.repo,
+            "git",
+            [
+                "merge",
+                "-s",
+                "ours",
+                "--no-ff",
+                "-m",
+                &message,
+                &publication.result.expected_lease,
+            ],
+        )?;
+        publication.result.head = capture(&self.repo, "git", ["rev-parse", "HEAD"])?;
+        publication.branch_refspec = format!("HEAD:{}", publication.downstream_ref);
+        publication.result.fast_forward = true;
+        let result = self.execute_publication(publication);
         let restored = run(&self.repo, "git", ["reset", "--soft", &stack_tip]);
         match (result, restored) {
             (Ok(result), Ok(())) => Ok(result),
             (Ok(_), Err(restoration_error)) => Err(restoration_error),
             (Err(publication_error), Ok(())) => Err(publication_error),
-            (Err(publication_error), Err(restoration_error)) => {
-                if let AppError::Domain {
-                    error: publication,
-                    causes: _,
-                } = &publication_error
-                {
-                    return Err(DomainError::publication_restoration_failed(
-                        publication,
-                        &restoration_error,
-                    )
-                    .into());
-                }
+            (Err(AppError::Domain(publication_error)), Err(restoration_error)) => Err(
+                DomainError::publication_restoration_failed(&publication_error, &restoration_error)
+                    .into(),
+            ),
+            (Err(publication_error @ AppError::Internal(_)), Err(restoration_error)) => {
                 Err(publication_error.context(format!(
                     "append publication also failed to restore local stack {stack_tip}: {restoration_error:#}"
                 )))
@@ -221,23 +217,29 @@ impl App {
 
     fn publish_propose(&self, args: &PublishArgs, mode: ExecutionMode) -> Result<CommandResult> {
         let publication = self.preflight_publication(PublishMode::Propose)?;
-        if publication.remote_sha == publication.head {
-            return self.already_published(&publication, PublishMode::Propose, mode);
+        if publication.result.expected_lease == publication.result.head {
+            return self.already_published(&publication, mode);
         }
         let proposal_branch = self.proposal_branch()?;
-        if mode == ExecutionMode::Plan {
-            return Ok(CommandResult::Plan(MutationPlan {
+        match mode {
+            ExecutionMode::Plan => Ok(CommandResult::Plan(MutationPlan {
                 command: "publish".into(),
-                reads: vec![publication.head.clone(), publication.remote_sha],
-                writes: Vec::new(),
-                hooks: Vec::new(),
+                reads: vec![publication.result.head, publication.result.expected_lease],
                 ref_updates: vec![format!("HEAD^{{tree}} -> refs/heads/{proposal_branch}")],
-                paths: Vec::new(),
-                requires_confirmation: false,
-            }));
+                ..MutationPlan::default()
+            })),
+            ExecutionMode::Execute => self.execute_propose(publication, args, proposal_branch),
         }
+    }
+
+    fn execute_propose(
+        &self,
+        publication: Publication,
+        args: &PublishArgs,
+        proposal_branch: String,
+    ) -> Result<CommandResult> {
         let remote = self.manifest()?.downstream.remote.clone();
-        let branch = self.manifest()?.downstream.branch.clone();
+        let branch = publication.result.branch.clone();
         let github_options = GitHubOptions {
             token_cmd: args.github_token_cmd.as_deref(),
             host: args.github_host.as_deref(),
@@ -261,7 +263,7 @@ impl App {
                 "commit-tree",
                 &head_tree,
                 "-p",
-                &publication.remote_sha,
+                &publication.result.expected_lease,
                 "-m",
                 "forkctl: proposal of net tree",
             ],
@@ -282,14 +284,17 @@ impl App {
             client.token(),
         )?;
         // The local proposal ref moves only after the remote accepted the
-        // proposal, so a rejected push never leaves an unreviewed
-        // commit where `--promote` looks first. Every step after the
-        // accepted push reports that the branch was pushed.
+        // proposal, so a rejected push never leaves an unreviewed commit where
+        // `--promote` looks first. Every step after the accepted push reports
+        // that the branch was pushed.
         let after_push = || -> Result<String> {
             run(&self.repo, "git", ["update-ref", &local_ref, &review])?;
-            let text =
-                proposal::render(self.manifest()?, &publication.head, &publication.remote_sha)
-                    .internal("render the proposal pull request")?;
+            let text = proposal::render(
+                self.manifest()?,
+                &publication.result.head,
+                &publication.result.expected_lease,
+            )
+            .internal("render the proposal pull request")?;
             github::upsert_proposal_pr(
                 &runner,
                 &client,
@@ -304,25 +309,18 @@ impl App {
             )
         };
         let proposal_url = after_push().map_err(|error| match error {
-            AppError::Domain { error, causes: _ } => {
-                error.after_proposal_push(&proposal_branch).into()
-            }
+            AppError::Domain(error) => error.after_proposal_push(&proposal_branch).into(),
             AppError::Internal(_) => {
                 error.context(format!("proposal branch {proposal_branch} was pushed"))
             }
         })?;
-        Ok(CommandResult::Publish(PublishResult {
-            branch,
-            head: review,
-            already_published: false,
-            fast_forward: false,
-            mode: PublishMode::Propose,
-            recovery_tags: Vec::new(),
-            pushed_refs: vec![pushed_ref],
-            expected_lease: publication.remote_sha,
-            proposal_branch: Some(proposal_branch),
-            proposal_url: Some(proposal_url),
-        }))
+        let mut result = publication.result;
+        result.head = review;
+        result.fast_forward = false;
+        result.pushed_refs = vec![pushed_ref];
+        result.proposal_branch = Some(proposal_branch);
+        result.proposal_url = Some(proposal_url);
+        Ok(CommandResult::Publish(result))
     }
 
     fn downstream_github_repo(
@@ -386,16 +384,17 @@ impl App {
             )));
         }
         let parent = capture(&self.repo, "git", ["rev-parse", &format!("{review}^")])?;
-        if parent != publication.remote_sha {
-            return Err(DomainError::remote_advanced(
+        if parent == publication.result.expected_lease {
+            self.publish_rewrite(mode)
+        } else {
+            Err(DomainError::remote_advanced(
                 self.manifest()?.downstream.remote.clone(),
                 self.downstream_ref()?,
                 parent,
-                publication.remote_sha,
+                publication.result.expected_lease,
             )
-            .into());
+            .into())
         }
-        self.publish_rewrite(mode)
     }
 
     /// The head branch and commit of a proposal pull request in the
@@ -461,14 +460,35 @@ impl App {
             ],
         )?;
         let fetched = capture(&self.repo, "git", ["rev-parse", "FETCH_HEAD^{commit}"])?;
-        if fetched != head.head_sha {
-            return Err(DomainError::invalid_request(format!(
+        if fetched == head.head_sha {
+            Ok((head.head_ref, fetched))
+        } else {
+            Err(DomainError::invalid_request(format!(
                 "proposal {} moved to {fetched} after pull request {url} reported {}; review it, then promote again",
                 head.head_ref, head.head_sha
             ))
-            .into());
+            .into())
         }
-        Ok((head.head_ref, fetched))
+    }
+
+    fn verify_publishable_operation(&self, operation: &OperationState, head: &str) -> Result<()> {
+        ensure_operation_eq(
+            operation,
+            operation.phase.as_str(),
+            READY_TO_PUBLISH,
+            || {
+                format!(
+                    "operation {} is in phase {} and is not ready to publish",
+                    operation.id, operation.phase
+                )
+            },
+        )?;
+        if operation.new_tip.as_deref() != Some(head) {
+            return Err(AppError::internal_message(
+                "operation does not describe current HEAD",
+            ));
+        }
+        self.check_operation(operation)
     }
 
     fn preflight_publication(&self, publish_mode: PublishMode) -> Result<Publication> {
@@ -480,22 +500,7 @@ impl App {
         let head = capture(&self.repo, "git", ["rev-parse", "HEAD"])?;
         let operation = self.read_operation()?;
         if let Some(operation) = &operation {
-            if operation.phase != READY_TO_PUBLISH {
-                return Err(DomainError::operation_conflict(
-                    format!(
-                        "operation {} is in phase {} and is not ready to publish",
-                        operation.id, operation.phase
-                    ),
-                    Some(operation),
-                )
-                .into());
-            }
-            if operation.new_tip.as_deref() != Some(head.as_str()) {
-                return Err(AppError::internal_message(
-                    "operation does not describe current HEAD",
-                ));
-            }
-            self.check_operation(operation)?;
+            self.verify_publishable_operation(operation, &head)?;
         }
 
         let downstream_ref = self.downstream_ref()?;
@@ -550,74 +555,72 @@ impl App {
         if let Some(recovery) = &prepared_recovery
             && overwritten_tip.as_deref() != Some(recovery.old_tip.as_str())
         {
-            return Err(AppError::internal_message(
+            Err(AppError::internal_message(
                 "publication recovery does not preserve the expected remote tip",
-            ));
+            ))
+        } else {
+            Ok(Publication {
+                result: PublishResult {
+                    branch: self.manifest()?.downstream.branch.clone(),
+                    head,
+                    fast_forward,
+                    mode: publish_mode,
+                    expected_lease: remote_sha.clone(),
+                    ..PublishResult::default()
+                },
+                lease: format!("--force-with-lease={downstream_ref}:{remote_sha}"),
+                branch_refspec: format!("HEAD:{downstream_ref}"),
+                downstream_ref,
+                remote_append,
+                operation_recovery,
+                prepared_recovery,
+                overwritten_tip,
+                clears_operation: operation.is_some(),
+            })
         }
-        Ok(Publication {
-            head,
-            lease: format!("--force-with-lease={downstream_ref}:{remote_sha}"),
-            branch_refspec: format!("HEAD:{downstream_ref}"),
-            remote_sha,
-            downstream_ref,
-            fast_forward,
-            remote_append,
-            operation_recovery,
-            prepared_recovery,
-            overwritten_tip,
-            clears_operation: operation.is_some(),
-        })
     }
 
     fn already_published(
         &self,
         publication: &Publication,
-        publish_mode: PublishMode,
         mode: ExecutionMode,
     ) -> Result<CommandResult> {
         if mode == ExecutionMode::Plan {
             return Ok(CommandResult::Plan(MutationPlan {
                 command: "publish".into(),
-                reads: vec![publication.head.clone(), publication.remote_sha.clone()],
-                writes: Vec::new(),
-                hooks: Vec::new(),
-                ref_updates: Vec::new(),
-                paths: Vec::new(),
-                requires_confirmation: false,
+                reads: vec![
+                    publication.result.head.clone(),
+                    publication.result.expected_lease.clone(),
+                ],
+                ..MutationPlan::default()
             }));
         }
         if publication.clears_operation {
             self.complete_published_operation()?;
         }
-        Ok(CommandResult::Publish(PublishResult {
-            branch: self
-                .manifest()
-                .map_or_default(|manifest| manifest.downstream.branch.clone()),
-            head: publication.head.clone(),
-            already_published: true,
-            fast_forward: true,
-            mode: publish_mode,
-            recovery_tags: Vec::new(),
-            pushed_refs: Vec::new(),
-            expected_lease: publication.remote_sha.clone(),
-            proposal_branch: None,
-            proposal_url: None,
-        }))
+        let mut result = publication.result.clone();
+        result.already_published = true;
+        result.fast_forward = true;
+        Ok(CommandResult::Publish(result))
     }
 
     fn operation_recovery_is_published(&self, publication: &Publication) -> Result<bool> {
-        if let Some(recovery) = &publication.operation_recovery
-            && !self.recovery_ref_is_published(&recovery.tag, &recovery.tag_object)?
-        {
-            return Ok(false);
-        }
-        if publication.overwritten_tip.is_none() {
-            return Ok(true);
-        }
-        let Some(recovery) = &publication.prepared_recovery else {
-            return Ok(false);
+        let operation_ok = match &publication.operation_recovery {
+            Some(recovery) => {
+                self.recovery_ref_is_published(&recovery.tag, &recovery.tag_object)?
+            }
+            None => true,
         };
-        self.recovery_ref_is_published(&recovery.tag, &recovery.tag_object)
+        if !operation_ok {
+            return Ok(false);
+        }
+        match (&publication.overwritten_tip, &publication.prepared_recovery) {
+            (None, None | Some(_)) => Ok(true),
+            (Some(_), None) => Ok(false),
+            (Some(_), Some(recovery)) => {
+                self.recovery_ref_is_published(&recovery.tag, &recovery.tag_object)
+            }
+        }
     }
 
     fn recovery_ref_is_published(&self, tag: &str, tag_object: &str) -> Result<bool> {
@@ -635,21 +638,22 @@ impl App {
         let actual = fields
             .next()
             .ok_or_else(|| AppError::internal_message("remote ref output has no SHA"))?;
-        if fields.next() != Some(git_ref.as_str()) {
-            return Err(AppError::internal_message(format!(
+        match (
+            fields.next() == Some(git_ref.as_str()),
+            actual == tag_object,
+        ) {
+            (false, _) => Err(AppError::internal_message(format!(
                 "unexpected remote ref output: {line}"
-            )));
-        }
-        if actual != tag_object {
-            return Err(DomainError::publication_ref_mismatch(
+            ))),
+            (true, false) => Err(DomainError::publication_ref_mismatch(
                 manifest.downstream.remote.clone(),
                 git_ref,
                 tag_object.to_owned(),
                 actual.to_owned(),
             )
-            .into());
+            .into()),
+            (true, true) => Ok(true),
         }
-        Ok(true)
     }
 
     fn publication_recovery_tags(
@@ -692,19 +696,15 @@ impl App {
         Ok(tags)
     }
 
-    fn execute_publication(
-        &self,
-        publication: &Publication,
-        publish_mode: PublishMode,
-    ) -> Result<CommandResult> {
+    fn execute_publication(&self, publication: &Publication) -> Result<CommandResult> {
         let manifest = self.manifest()?;
         let recovery_tags = self.publication_recovery_tags(publication)?;
         let actual_remote = self.downstream_sha()?;
-        if actual_remote != publication.remote_sha {
+        if actual_remote != publication.result.expected_lease {
             return Err(DomainError::remote_advanced(
                 manifest.downstream.remote.clone(),
                 publication.downstream_ref.clone(),
-                publication.remote_sha.clone(),
+                publication.result.expected_lease.clone(),
                 actual_remote,
             )
             .into());
@@ -726,46 +726,48 @@ impl App {
         push.push(publication.branch_refspec.clone());
         pushed_refs.push(publication.branch_refspec.clone());
 
-        if let Err(error) = run_operator(&self.repo, "git", push) {
-            return match error {
-                AppError::Domain { error, causes: _ } => {
-                    Err(DomainError::publication_rejected(&error).into())
-                }
-                AppError::Internal(_) => Err(error),
-            };
-        }
+        run_operator(&self.repo, "git", push).map_err(|error| match error {
+            AppError::Domain(error) => DomainError::publication_rejected(&error).into(),
+            AppError::Internal(_) => error,
+        })?;
 
-        if self.downstream_sha()? != publication.head {
+        self.verify_published_refs(
+            &manifest.downstream.remote,
+            &publication.result.head,
+            &recovery_tags,
+        )?;
+        if publication.clears_operation {
+            self.complete_published_operation()?;
+        }
+        let mut result = publication.result.clone();
+        result.recovery_tags = recovery_tags
+            .into_iter()
+            .map(|(tag, object)| format!("{tag} -> {object}"))
+            .collect();
+        result.pushed_refs = pushed_refs;
+        Ok(CommandResult::Publish(result))
+    }
+
+    fn verify_published_refs(
+        &self,
+        remote: &str,
+        head: &str,
+        recovery_tags: &[(String, String)],
+    ) -> Result<()> {
+        if self.downstream_sha()? != head {
             return Err(AppError::internal_message(
                 "published branch differs from HEAD",
             ));
         }
-        for (tag, object) in &recovery_tags {
+        for (tag, object) in recovery_tags {
             let tag_ref = format!("refs/tags/{tag}");
-            if self.remote_ref_sha(&manifest.downstream.remote, &tag_ref)? != *object {
+            if self.remote_ref_sha(remote, &tag_ref)? != *object {
                 return Err(AppError::internal_message(format!(
                     "published recovery tag {tag} differs"
                 )));
             }
         }
-        if publication.clears_operation {
-            self.complete_published_operation()?;
-        }
-        Ok(CommandResult::Publish(PublishResult {
-            branch: manifest.downstream.branch.clone(),
-            head: publication.head.clone(),
-            already_published: false,
-            fast_forward: publication.fast_forward,
-            mode: publish_mode,
-            recovery_tags: recovery_tags
-                .into_iter()
-                .map(|(tag, object)| format!("{tag} -> {object}"))
-                .collect(),
-            pushed_refs,
-            expected_lease: publication.remote_sha.clone(),
-            proposal_branch: None,
-            proposal_url: None,
-        }))
+        Ok(())
     }
 }
 
@@ -784,11 +786,12 @@ fn publication_plan(publication: &Publication) -> MutationPlan {
     }
     MutationPlan {
         command: "publish".into(),
-        reads: vec![publication.head.clone(), publication.remote_sha.clone()],
-        writes: Vec::new(),
+        reads: vec![
+            publication.result.head.clone(),
+            publication.result.expected_lease.clone(),
+        ],
         hooks: vec!["pre-push via git push".into()],
         ref_updates,
-        paths: Vec::new(),
-        requires_confirmation: false,
+        ..MutationPlan::default()
     }
 }

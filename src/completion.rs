@@ -1,14 +1,18 @@
-use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
-use std::{env, fs};
+use std::{
+    env,
+    ffi::OsStr,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use clap::ValueEnum;
-use clap_complete::CompletionCandidate;
-use clap_complete::engine::ArgValueCompleter;
+use clap_complete::{CompletionCandidate, engine::ArgValueCompleter};
 
-use crate::manifest_codec::ManifestFormat;
-use crate::process::{capture, command};
-use crate::state::ActivePatchState;
+use crate::{
+    manifest_codec::ManifestFormat,
+    process::{capture, command},
+    state::ActivePatchState,
+};
 
 pub(crate) fn patch_completer() -> ArgValueCompleter {
     ArgValueCompleter::new(patch_candidates)
@@ -46,20 +50,11 @@ pub(crate) fn candidate_lines(subject: CompletionSubject) -> Vec<String> {
         .collect()
 }
 
-fn patch_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
-    let prefix = current.to_string_lossy();
-    let Some((repo, manifest_path)) = repository_and_manifest() else {
-        return Vec::new();
-    };
-    let Ok(bytes) = fs::read(&manifest_path) else {
-        return Vec::new();
-    };
-    let Ok(format) = ManifestFormat::from_path(&manifest_path) else {
-        return Vec::new();
-    };
-    let Ok(manifest) = format.parse(&bytes, &manifest_path) else {
-        return Vec::new();
-    };
+fn load_patch_names() -> Option<Vec<String>> {
+    let (repo, manifest_path) = repository_and_manifest()?;
+    let bytes = fs::read(&manifest_path).ok()?;
+    let format = ManifestFormat::from_path(&manifest_path).ok()?;
+    let manifest = format.parse(&bytes, &manifest_path).ok()?;
     let mut values = manifest.patch_names();
     values.extend(
         manifest
@@ -76,38 +71,36 @@ fn patch_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
     {
         values.push(active);
     }
-    candidates(values, &prefix)
+    Some(values)
+}
+
+fn patch_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
+    let prefix = current.to_string_lossy();
+    load_patch_names().map_or_default(|values| candidates(values, &prefix))
+}
+
+fn git_line_candidates(current: &OsStr, args: &[&str]) -> Vec<CompletionCandidate> {
+    let prefix = current.to_string_lossy();
+    env::current_dir()
+        .ok()
+        .and_then(|cwd| capture(&cwd, "git", args).ok())
+        .map_or_default(|output| candidates(output.lines().map(str::to_owned), &prefix))
 }
 
 fn ref_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
-    let prefix = current.to_string_lossy();
-    let Ok(cwd) = env::current_dir() else {
-        return Vec::new();
-    };
-    let Ok(output) = capture(
-        &cwd,
-        "git",
-        [
+    git_line_candidates(
+        current,
+        &[
             "for-each-ref",
             "--format=%(refname)",
             "refs/heads",
             "refs/tags",
         ],
-    ) else {
-        return Vec::new();
-    };
-    candidates(output.lines().map(str::to_owned), &prefix)
+    )
 }
 
 fn remote_candidates(current: &OsStr) -> Vec<CompletionCandidate> {
-    let prefix = current.to_string_lossy();
-    let Ok(cwd) = env::current_dir() else {
-        return Vec::new();
-    };
-    let Ok(output) = capture(&cwd, "git", ["remote"]) else {
-        return Vec::new();
-    };
-    candidates(output.lines().map(str::to_owned), &prefix)
+    git_line_candidates(current, &["remote"])
 }
 
 fn candidates(values: impl IntoIterator<Item = String>, prefix: &str) -> Vec<CompletionCandidate> {

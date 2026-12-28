@@ -1,8 +1,6 @@
 //! The versioned JSON API, JSON Schema contracts, `--input`, and typed errors.
 
-use std::collections::BTreeSet;
-use std::io::Write;
-use std::process::Stdio;
+use std::{collections::BTreeSet, io::Write, process::Stdio};
 
 use insta::assert_snapshot;
 use rstest::rstest;

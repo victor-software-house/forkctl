@@ -1,11 +1,16 @@
-use std::collections::HashSet;
-use std::fmt;
-use std::path::{Component, Path};
+mod patch;
+
+use std::{
+    collections::HashSet,
+    path::{Component, Path},
+};
 
 use anyhow::{Context, Result, ensure};
+use bok::EnumStr;
 use clap::ValueEnum;
 use ctl_core::text::StrExt;
 use globset::GlobBuilder;
+pub(crate) use patch::{Check, CheckStage, Patch, PatchLayer, Trailer};
 use serde::{Deserialize, Serialize};
 
 /// The manifest and Git-private state schema this forkctl reads and writes.
@@ -48,11 +53,13 @@ pub(crate) struct Downstream {
     Default,
     Deserialize,
     Eq,
+    EnumStr,
     PartialEq,
     schemars::JsonSchema,
     Serialize,
     ValueEnum,
 )]
+#[bok(rename_all = "lowercase", copy)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum PublishMode {
     /// Exact-lease rewrite of the downstream ref. Recovery tags keep the
@@ -81,16 +88,6 @@ fn skip_rewrite_mode(mode: &PublishMode) -> bool {
     mode.is_rewrite()
 }
 
-impl fmt::Display for PublishMode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Rewrite => "rewrite",
-            Self::Append => "append",
-            Self::Propose => "propose",
-        })
-    }
-}
-
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Upstream {
@@ -105,6 +102,17 @@ pub(crate) struct Base {
     pub target: BaseTarget,
     pub canonical: String,
     pub stack: String,
+}
+
+impl Base {
+    pub(crate) fn at_target(target: BaseTarget) -> Self {
+        let commit = target.commit.clone();
+        Self {
+            target,
+            canonical: commit.clone(),
+            stack: commit,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema, Serialize)]
@@ -131,77 +139,6 @@ pub(crate) enum TargetForm {
     Commit,
     Branch,
     Tag,
-}
-
-#[derive(
-    Debug, Clone, Copy, Deserialize, Eq, PartialEq, schemars::JsonSchema, Serialize, ValueEnum,
-)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum PatchLayer {
-    Source,
-    Tooling,
-}
-
-#[derive(Debug, Clone, Deserialize, schemars::JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Patch {
-    pub name: String,
-    pub layer: PatchLayer,
-    pub purpose: String,
-    pub upstream_status: String,
-    pub drop_when: String,
-    /// Extra commit trailers, written after `Drop-When` in this order.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub trailers: Vec<Trailer>,
-    pub scope: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub checks: Vec<Check>,
-}
-
-/// The trailer keys forkctl writes from a patch's own metadata.
-pub(crate) const MANAGED_TRAILER_KEYS: [&str; 3] =
-    ["Downstream-Reason", "Upstream-Status", "Drop-When"];
-
-/// One extra `Key: value` trailer of a patch commit, such as `Co-authored-by`.
-///
-/// A key may repeat with different values to credit several co-authors.
-#[derive(Debug, Clone, Deserialize, Eq, PartialEq, schemars::JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Trailer {
-    pub key: String,
-    #[serde(rename = "value")]
-    pub text: String,
-}
-
-/// One command that must succeed for the declaring patch to still hold.
-///
-/// `glob` defaults to the declaring patch's scope and may reach anywhere in the
-/// repository: the drift that breaks a long-lived fork is upstream introducing
-/// cases the patch never covered, in files the patch does not own. Scope
-/// governs what a patch may modify, never what it may check.
-#[derive(Debug, Clone, Deserialize, Eq, Hash, PartialEq, schemars::JsonSchema, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Check {
-    pub name: String,
-    pub run: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub glob: Vec<String>,
-    #[serde(default)]
-    pub at: CheckStage,
-}
-
-/// Which applied tree a check observes.
-#[derive(
-    Debug, Clone, Copy, Default, Deserialize, Eq, Hash, PartialEq, schemars::JsonSchema, Serialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum CheckStage {
-    /// The complete applied stack, in a disposable clone with no origin remote.
-    #[default]
-    Stack,
-    /// The declaring patch's own commit, in a disposable clone with no origin
-    /// remote.
-    Patch,
 }
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema, Serialize)]
@@ -259,11 +196,38 @@ pub(crate) struct DisabledPatch {
     pub recovery: RecoveryEvidence,
 }
 
+impl DisabledPatch {
+    pub(crate) fn from_legacy_transition(
+        patch: Patch,
+        commit: String,
+        position: usize,
+        reason: String,
+        recovery: RecoveryEvidence,
+    ) -> Self {
+        Self {
+            patch,
+            commit,
+            position,
+            reason,
+            recovery,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Contracts {
     pub allow_base: Vec<String>,
     pub required_text: Vec<RequiredText>,
+}
+
+impl Contracts {
+    pub(crate) fn new(allow_base: Vec<String>, required_text: Vec<RequiredText>) -> Self {
+        Self {
+            allow_base,
+            required_text,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema, Serialize)]
@@ -671,170 +635,6 @@ impl BaseTarget {
     }
 }
 
-impl Patch {
-    pub(crate) fn validate(&self) -> Result<()> {
-        ensure!(
-            valid_patch_name(&self.name),
-            "invalid patch name: {:?}",
-            self.name
-        );
-        for (label, value) in [
-            ("purpose", self.purpose.as_str()),
-            ("upstream_status", self.upstream_status.as_str()),
-            ("drop_when", self.drop_when.as_str()),
-        ] {
-            ensure!(
-                valid_metadata(value),
-                "invalid {label} for patch {}",
-                self.name
-            );
-        }
-        ensure!(
-            !self.scope.is_empty(),
-            "patch {} must declare scope",
-            self.name
-        );
-        let mut scope = HashSet::new();
-        for pattern in &self.scope {
-            validate_scope(pattern)?;
-            ensure!(
-                scope.insert(pattern),
-                "duplicate scope {pattern} in patch {}",
-                self.name
-            );
-        }
-        self.validate_checks()?;
-        self.validate_trailers()?;
-        Ok(())
-    }
-
-    fn validate_trailers(&self) -> Result<()> {
-        let mut pairs = HashSet::new();
-        for trailer in &self.trailers {
-            ensure!(
-                valid_trailer_key(&trailer.key),
-                "invalid trailer key in patch {}: {:?}; use ASCII letters, digits, and hyphens, starting with a letter",
-                self.name,
-                trailer.key
-            );
-            ensure!(
-                !MANAGED_TRAILER_KEYS
-                    .iter()
-                    .any(|managed| managed.eq_ignore_ascii_case(&trailer.key)),
-                "trailer {} in patch {} is written from the patch metadata",
-                trailer.key,
-                self.name
-            );
-            ensure!(
-                valid_metadata(&trailer.text),
-                "trailer {} in patch {} must declare a one-line value",
-                trailer.key,
-                self.name
-            );
-            ensure!(
-                pairs.insert((trailer.key.to_ascii_lowercase(), trailer.text.as_str())),
-                "duplicate trailer {}: {} in patch {}",
-                trailer.key,
-                trailer.text,
-                self.name
-            );
-        }
-        Ok(())
-    }
-
-    fn validate_checks(&self) -> Result<()> {
-        let mut names = HashSet::new();
-        for check in &self.checks {
-            ensure!(
-                valid_patch_name(&check.name),
-                "invalid check name in patch {}: {:?}",
-                self.name,
-                check.name
-            );
-            ensure!(
-                names.insert(&check.name),
-                "duplicate check {} in patch {}",
-                check.name,
-                self.name
-            );
-            ensure!(
-                valid_metadata(&check.run),
-                "check {} in patch {} must declare one command line",
-                check.name,
-                self.name
-            );
-            let mut globs = HashSet::new();
-            for pattern in &check.glob {
-                validate_scope(pattern)?;
-                ensure!(
-                    globs.insert(pattern),
-                    "duplicate glob {pattern} in check {} of patch {}",
-                    check.name,
-                    self.name
-                );
-            }
-        }
-        Ok(())
-    }
-
-    /// Files a check observes: its own globs, or the declaring patch's scope by
-    /// default.
-    pub(crate) fn check_globs<'a>(&'a self, check: &'a Check) -> &'a [String] {
-        if check.glob.is_empty() { &self.scope } else { &check.glob }
-    }
-
-    pub(crate) fn owns(&self, path: &str) -> bool {
-        self.scope
-            .iter()
-            .any(|pattern| scope_matches(pattern, path))
-    }
-
-    /// The managed trailers, each key with the value its commit must carry.
-    pub(crate) fn managed_trailers(&self) -> [(&'static str, &str); 3] {
-        let [reason, status, drop] = MANAGED_TRAILER_KEYS;
-        [
-            (reason, self.purpose.as_str()),
-            (status, self.upstream_status.as_str()),
-            (drop, self.drop_when.as_str()),
-        ]
-    }
-
-    /// Each declared trailer key, in first-declared order and spelling, with
-    /// its values in manifest order.
-    ///
-    /// Keys are grouped without regard to ASCII case, as Git matches them.
-    pub(crate) fn grouped_trailers(&self) -> Vec<(&str, Vec<&str>)> {
-        let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
-        for trailer in &self.trailers {
-            if let Some((_, values)) = groups
-                .iter_mut()
-                .find(|(key, _)| key.eq_ignore_ascii_case(&trailer.key))
-            {
-                values.push(&trailer.text);
-            } else {
-                groups.push((&trailer.key, vec![&trailer.text]));
-            }
-        }
-        groups
-    }
-
-    pub(crate) fn message(&self) -> String {
-        let trailers = self
-            .managed_trailers()
-            .into_iter()
-            .chain(
-                self.trailers
-                    .iter()
-                    .map(|trailer| (trailer.key.as_str(), trailer.text.as_str())),
-            )
-            .map(|(key, value)| format!("{key}: {value}"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        // ast-grep-ignore: no-escaped-newline -- TODO(FRK-045)
-        format!("{}\n\n{trailers}", self.name)
-    }
-}
-
 impl RecoveryEvidence {
     fn validate(&self, prefix: &str) -> Result<()> {
         ensure!(
@@ -857,27 +657,18 @@ pub(crate) fn is_full_sha(value: &str) -> bool {
     value.len() == 40 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-fn valid_patch_name(value: &str) -> bool {
+pub(super) fn valid_patch_name(value: &str) -> bool {
     !value.is_empty()
         && !value.starts_with('-')
         && !value.contains(['/', '\\'])
         && !value.chars().any(char::is_whitespace)
 }
 
-/// A Git trailer token: ASCII letters, digits, and hyphens, starting with a
-/// letter.
-fn valid_trailer_key(value: &str) -> bool {
-    value.starts_with(|first: char| first.is_ascii_alphabetic())
-        && value
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || character == '-')
-}
-
-fn valid_metadata(value: &str) -> bool {
+pub(super) fn valid_metadata(value: &str) -> bool {
     !value.is_blank() && value.trim() == value && !value.contains(['\n', '\r'])
 }
 
-fn validate_scope(value: &str) -> Result<()> {
+pub(super) fn validate_scope(value: &str) -> Result<()> {
     ensure!(
         !value.is_empty() && !value.starts_with('/') && !value.split('/').any(|part| part == ".."),
         "invalid repository scope: {value}"

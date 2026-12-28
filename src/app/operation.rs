@@ -1,14 +1,15 @@
 use std::iter;
 
-use super::App;
-use super::check::ActivePatchRule;
-use crate::error::{AppResult as Result, DomainError};
-use crate::process::{capture, run};
-use crate::protocol::{
-    CommandResult, ExecutionMode, MutationPlan, OperationAbortArgs, OperationAbortResult,
-    OperationContinueResult, OperationStatusResult, PatchTransitionResult,
+use super::{App, check::ActivePatchRule};
+use crate::{
+    error::{AppResult as Result, DomainError},
+    process::{capture, run},
+    protocol::{
+        CommandResult, ExecutionMode, MutationPlan, OperationAbortArgs, OperationAbortResult,
+        OperationContinueResult, OperationStatusResult, PatchTransitionResult,
+    },
+    state::{JournalCommand, OperationIntent, OperationState},
 };
-use crate::state::{JournalCommand, OperationIntent, OperationState};
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub(super) enum BridgeNormalization {
@@ -150,20 +151,15 @@ impl App {
         operation: OperationState,
         transition: PatchTransition,
     ) -> Result<CommandResult> {
-        let Some(OperationIntent::Transition {
-            patch,
-            commit,
-            position,
-            reason,
-        }) = operation.intent.clone()
-        else {
+        let Some(OperationIntent::Transition(intent)) = operation.intent.clone() else {
             return Err(DomainError::operation_conflict(
                 "patch transition operation has no typed intent",
                 Some(&operation),
             )
             .into());
         };
-        self.continue_patch_transition(operation, transition, patch, commit, position, reason)
+        let record = intent.into_disabled_patch(operation.recovery.clone());
+        self.continue_patch_transition(operation, transition, record)
     }
 
     pub(crate) fn operation_abort(
@@ -189,16 +185,22 @@ impl App {
             paths: self.dirty_paths()?,
             requires_confirmation: true,
         };
-        if mode == ExecutionMode::Plan {
-            return Ok(CommandResult::Plan(plan));
+        match mode {
+            ExecutionMode::Plan => Ok(CommandResult::Plan(plan)),
+            ExecutionMode::Execute if !args.confirmed => {
+                Err(DomainError::invalid_request("operation abort requires --yes").into())
+            }
+            ExecutionMode::Execute => self.execute_operation_abort(operation, restored_tip),
         }
-        if !args.confirmed {
-            return Err(DomainError::invalid_request("operation abort requires --yes").into());
-        }
-        if matches!(operation.command, JournalCommand::Rebase)
-            && let Some(active) = self.read_active()?
-        {
-            return Err(DomainError::active_patch_exists(active.name().to_owned()).into());
+    }
+
+    fn execute_operation_abort(
+        &mut self,
+        operation: OperationState,
+        restored_tip: String,
+    ) -> Result<CommandResult> {
+        if operation.command == JournalCommand::Rebase {
+            self.require_no_active_patch()?;
         }
         if let Some(stack_tip) = self.normalize_append_bridge_head()? {
             run(&self.repo, "git", ["reset", "--hard", &stack_tip])?;
@@ -283,54 +285,51 @@ impl App {
         restored_tip: &str,
     ) -> Result<()> {
         let actual_tip = capture(&self.repo, "git", ["rev-parse", "HEAD"])?;
-        if actual_tip != restored_tip {
-            return Err(DomainError::operation_conflict(
-                format!("abort restored HEAD to {actual_tip}, expected {restored_tip}"),
-                Some(operation),
-            )
-            .into());
-        }
+        ensure_operation_eq(operation, actual_tip.as_str(), restored_tip, || {
+            format!("abort restored HEAD to {actual_tip}, expected {restored_tip}")
+        })?;
         let actual_base = capture(&self.repo, "stg", ["id", "{base}"])?;
-        if actual_base != operation.old_base {
-            return Err(DomainError::operation_conflict(
-                format!(
-                    "abort restored StGit base to {actual_base}, expected {}",
-                    operation.old_base
-                ),
-                Some(operation),
+        ensure_operation_eq(operation, &actual_base, &operation.old_base, || {
+            format!(
+                "abort restored StGit base to {actual_base}, expected {}",
+                operation.old_base
             )
-            .into());
-        }
+        })?;
         let expected = operation
             .old_patches
             .iter()
             .map(|patch| patch.name.clone())
             .collect::<Vec<_>>();
         let actual = self.stg_series()?;
-        if actual != expected {
-            return Err(DomainError::operation_conflict(
-                format!(
-                    "abort restored patch order {}, expected {}",
-                    actual.join(", "),
-                    expected.join(", ")
-                ),
-                Some(operation),
+        ensure_operation_eq(operation, &actual, &expected, || {
+            format!(
+                "abort restored patch order {}, expected {}",
+                actual.join(", "),
+                expected.join(", ")
             )
-            .into());
-        }
+        })?;
         for evidence in &operation.old_patches {
             let actual = self.patch_commit(&evidence.name)?;
-            if actual != evidence.commit {
-                return Err(DomainError::operation_conflict(
-                    format!(
-                        "abort restored patch {} to {actual}, expected {}",
-                        evidence.name, evidence.commit
-                    ),
-                    Some(operation),
+            ensure_operation_eq(operation, &actual, &evidence.commit, || {
+                format!(
+                    "abort restored patch {} to {actual}, expected {}",
+                    evidence.name, evidence.commit
                 )
-                .into());
-            }
+            })?;
         }
         Ok(())
+    }
+}
+
+pub(super) fn ensure_operation_eq<T: PartialEq + ?Sized>(
+    operation: &OperationState,
+    actual: &T,
+    expected: &T,
+    message: impl FnOnce() -> String,
+) -> Result<()> {
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(DomainError::operation_conflict(message(), Some(operation)).into())
     }
 }

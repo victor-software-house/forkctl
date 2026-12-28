@@ -1,11 +1,12 @@
-use std::path::Path;
-use std::str;
+use std::{path::Path, str};
 
 use anyhow::Result;
 use ctl_core::input::Input;
 
-use crate::error::{AppResult, DomainError};
-use crate::manifest::Manifest;
+use crate::{
+    error::{AppResult, DomainError},
+    manifest::Manifest,
+};
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub(crate) enum ManifestFormat {

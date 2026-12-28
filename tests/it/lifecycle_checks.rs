@@ -6,10 +6,10 @@ use std::fs;
 use indoc::{formatdoc, indoc};
 use rstest::rstest;
 
-use crate::common::lifecycle::{commit_remote_file, create_source_patch};
 use crate::common::{
-    Fixture, capture, git_capture_dynamic, git_ok, isolated_command, read_manifest_json,
-    stg_ok_dynamic,
+    Fixture, capture, git_capture_dynamic, git_ok, isolated_command,
+    lifecycle::{commit_remote_file, create_source_patch},
+    read_manifest_json, stg_ok_dynamic,
 };
 
 const ADA_TRAILER: &str = "Co-authored-by: Ada <ada@example.com>";

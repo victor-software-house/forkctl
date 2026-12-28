@@ -1,8 +1,11 @@
+use bok::EnumStr;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::manifest::{BaseTarget, Patch, RecoveryEvidence};
-use crate::protocol::CaptureSource;
+use crate::{
+    manifest::{BaseTarget, DisabledPatch, Patch, RecoveryEvidence},
+    protocol::CaptureSource,
+};
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
@@ -22,7 +25,8 @@ impl ActivePatchState {
 }
 
 /// The command that started an operation, as its journal records it.
-#[derive(Debug, Clone, Copy, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, Deserialize, EnumStr, Eq, JsonSchema, PartialEq, Serialize)]
+#[bok(rename_all = "snake_case", copy)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum JournalCommand {
     PatchRefresh,
@@ -31,19 +35,6 @@ pub(crate) enum JournalCommand {
     PatchDisable,
     PatchEnable,
     Rebase,
-}
-
-impl JournalCommand {
-    pub(crate) const fn as_str(self) -> &'static str {
-        match self {
-            Self::PatchRefresh => "patch_refresh",
-            Self::PatchEdit => "patch_edit",
-            Self::PatchRemove => "patch_remove",
-            Self::PatchDisable => "patch_disable",
-            Self::PatchEnable => "patch_enable",
-            Self::Rebase => "rebase",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
@@ -61,6 +52,35 @@ pub(crate) struct ReportEvidence {
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+// ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
+pub(crate) enum TransitionIntent {
+    Record {
+        record: DisabledPatch,
+    },
+    Legacy {
+        patch: Patch,
+        commit: String,
+        position: usize,
+        reason: String,
+    },
+}
+
+impl TransitionIntent {
+    pub(crate) fn into_disabled_patch(self, recovery: RecoveryEvidence) -> DisabledPatch {
+        match self {
+            Self::Record { record } => record,
+            Self::Legacy {
+                patch,
+                commit,
+                position,
+                reason,
+            } => DisabledPatch::from_legacy_transition(patch, commit, position, reason, recovery),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 // ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
 pub(crate) enum OperationIntent {
@@ -72,12 +92,7 @@ pub(crate) enum OperationIntent {
         capture: CaptureSource,
         captured_paths: Vec<String>,
     },
-    Transition {
-        patch: Patch,
-        commit: String,
-        position: usize,
-        reason: String,
-    },
+    Transition(TransitionIntent),
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
@@ -110,19 +125,4 @@ pub(crate) struct OperationState {
 }
 
 #[cfg(test)]
-mod tests {
-    use rstest::rstest;
-
-    use super::JournalCommand;
-
-    #[rstest]
-    #[case(JournalCommand::PatchRefresh)]
-    #[case(JournalCommand::PatchEdit)]
-    #[case(JournalCommand::PatchRemove)]
-    #[case(JournalCommand::PatchDisable)]
-    #[case(JournalCommand::PatchEnable)]
-    #[case(JournalCommand::Rebase)]
-    fn journal_command_as_str_matches_serde_name(#[case] command: JournalCommand) {
-        assert_eq!(serde_json::to_value(command).unwrap(), command.as_str());
-    }
-}
+mod tests;
