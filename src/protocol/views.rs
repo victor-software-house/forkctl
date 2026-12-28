@@ -19,7 +19,7 @@ impl Serialize for OperationErrorDetails {
     {
         let mut state = serializer.serialize_struct("OperationErrorDetails", 4)?;
         state.serialize_field("operation_id", &self.0.id)?;
-        state.serialize_field("command", &format!("{:?}", self.0.command).to_lowercase())?;
+        state.serialize_field("command", self.0.command.as_str())?;
         state.serialize_field("phase", &self.0.phase)?;
         state.serialize_field("next_actions", &self.0.next_actions)?;
         state.end()

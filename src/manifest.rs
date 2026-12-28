@@ -196,6 +196,24 @@ pub(crate) struct DisabledPatch {
     pub recovery: RecoveryEvidence,
 }
 
+impl DisabledPatch {
+    pub(crate) fn from_legacy_transition(
+        patch: Patch,
+        commit: String,
+        position: usize,
+        reason: String,
+        recovery: RecoveryEvidence,
+    ) -> Self {
+        Self {
+            patch,
+            commit,
+            position,
+            reason,
+            recovery,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Contracts {
