@@ -26,7 +26,7 @@ impl ActivePatchState {
 
 /// The command that started an operation, as its journal records it.
 #[derive(Debug, Clone, Copy, Deserialize, EnumStr, Eq, JsonSchema, PartialEq, Serialize)]
-#[bok(rename_all = "snake_case", copy)]
+#[bok(rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum JournalCommand {
     PatchRefresh,
@@ -52,35 +52,6 @@ pub(crate) struct ReportEvidence {
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
-#[serde(untagged, deny_unknown_fields)]
-// ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
-pub(crate) enum TransitionIntent {
-    Record {
-        record: DisabledPatch,
-    },
-    Legacy {
-        patch: Patch,
-        commit: String,
-        position: usize,
-        reason: String,
-    },
-}
-
-impl TransitionIntent {
-    pub(crate) fn into_disabled_patch(self, recovery: RecoveryEvidence) -> DisabledPatch {
-        match self {
-            Self::Record { record } => record,
-            Self::Legacy {
-                patch,
-                commit,
-                position,
-                reason,
-            } => DisabledPatch::from_legacy_transition(patch, commit, position, reason, recovery),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 // ast-grep-ignore: serde-buffered-input -- TODO(FRK-045)
 pub(crate) enum OperationIntent {
@@ -92,7 +63,9 @@ pub(crate) enum OperationIntent {
         capture: CaptureSource,
         captured_paths: Vec<String>,
     },
-    Transition(TransitionIntent),
+    Transition {
+        record: DisabledPatch,
+    },
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema, Serialize)]

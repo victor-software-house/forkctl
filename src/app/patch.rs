@@ -25,7 +25,7 @@ use crate::{
         PatchRefreshResult, PatchSelectResult, PatchShowResult, PatchTarget, PatchTransitionArgs,
         PatchTransitionResult, ScopeEdit,
     },
-    state::{ActivePatchState, JournalCommand, OperationIntent, OperationState, TransitionIntent},
+    state::{ActivePatchState, JournalCommand, OperationIntent, OperationState},
 };
 
 impl App {
@@ -781,10 +781,9 @@ impl App {
                         reason: args.reason,
                         recovery: operation.recovery.clone(),
                     };
-                    operation.intent =
-                        Some(OperationIntent::Transition(TransitionIntent::Record {
-                            record: record.clone(),
-                        }));
+                    operation.intent = Some(OperationIntent::Transition {
+                        record: record.clone(),
+                    });
                     self.write_operation(&operation)?;
                     match run(&self.repo, "stg", ["delete", &record.patch.name]) {
                         Ok(()) => {
@@ -868,9 +867,9 @@ impl App {
             ExecutionMode::Execute => {
                 let mut operation = self.create_operation(JournalCommand::PatchEnable, None)?;
                 operation.phase = "enabling".into();
-                operation.intent = Some(OperationIntent::Transition(TransitionIntent::Record {
+                operation.intent = Some(OperationIntent::Transition {
                     record: record.clone(),
-                }));
+                });
                 self.write_operation(&operation)?;
                 match self.apply_disabled_patch(&record) {
                     Ok(()) => self.finish_patch_enable(&mut operation, record),

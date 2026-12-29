@@ -1,6 +1,6 @@
 use ctl_core::{
     Column, Document, Fields, Notice as UiNotice, NoticeLevel, Outcome, Present, Section, Table,
-    Text,
+    Text, doc,
 };
 use serde::{Serialize, Serializer};
 
@@ -169,24 +169,24 @@ fn present_response(response: &ApiResponse, update_notice: Option<&str>) -> Docu
             mode,
             outcome,
         } => {
-            let mut document = Document::new().heading(format!("forkctl · {command}"));
-            if *mode == ExecutionMode::Plan {
-                document = document.notice(UiNotice::new(
-                    NoticeLevel::Success,
-                    "mutation plan ready; no state changed",
-                ));
+            let notices: Vec<(String, &str)> = outcome
+                .notices
+                .iter()
+                .map(|notice| (format!("{:?}", notice.code), notice.message.as_str()))
+                .collect();
+            doc! {
+                h { "forkctl · " #(command) }
+                @if (*mode == ExecutionMode::Plan) {
+                    notice(success) { "mutation plan ready; no state changed" }
+                }
+                (append_result(Document::new(), &outcome.result))
+                @for (code, message) in notices {
+                    notice(warning, code) { (message) }
+                }
+                @if let Some(message) = update_notice {
+                    notice(warning) { (message) }
+                }
             }
-            document = append_result(document, &outcome.result);
-            for notice in &outcome.notices {
-                document = document.notice(
-                    UiNotice::new(NoticeLevel::Warning, notice.message.clone())
-                        .code(format!("{:?}", notice.code)),
-                );
-            }
-            if let Some(message) = update_notice {
-                document = document.notice(UiNotice::new(NoticeLevel::Warning, message));
-            }
-            document
         }
         ApiResponse::Error {
             protocol_version: _,
@@ -565,3 +565,6 @@ fn present_error(command: &str, error: &ApiError) -> Document {
 fn display_list(values: &[String]) -> String {
     if values.is_empty() { "none".into() } else { values.join(", ") }
 }
+
+#[cfg(test)]
+mod tests;
