@@ -1,3 +1,5 @@
+mod reports;
+
 use ctl_core::{ColorMode, RenderOptions};
 use indoc::indoc;
 use insta::assert_snapshot;
