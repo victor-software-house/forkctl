@@ -1,5 +1,11 @@
 # Changelog
 
+## forkctl [0.1.10](https://github.com/victor-software-house/forkctl/compare/v0.1.9...v0.1.10) - 2026-12-29
+
+- Upgrade `ctl-core` to `0.9.0-rc.19` ([#237](https://github.com/victor-software-house/forkctl/pull/237)).
+- Cache `FORKCTL_GITHUB_TOKEN_CMD` results with a 5-minute default TTL overridable via `FORKCTL_GITHUB_TOKEN_CMD_TTL`, and adopt `ctl-core`'s host URL, `GitHubError`, and `StrExt` helpers ([#231](https://github.com/victor-software-house/forkctl/pull/231)).
+- Upgrade `ctl-core` to `0.9.0-rc.16` (backed by `bok` `0.0.1`), removing `bon` and `bon-macros` from `Cargo.lock` ([#235](https://github.com/victor-software-house/forkctl/pull/235)).
+
 ## forkctl [0.1.9](https://github.com/victor-software-house/forkctl/compare/v0.1.8...v0.1.9) - 2026-12-24
 
 - Upgrade `ctl-core` to `0.9.0-rc.13`.
