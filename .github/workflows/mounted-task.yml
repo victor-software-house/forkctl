@@ -13,8 +13,7 @@ on:
         description: Published release tag, such as v0.0.29
         required: true
 
-permissions:
-  contents: read
+permissions: {}
 
 env:
   GIT_CONFIG_COUNT: "1"
@@ -37,6 +36,9 @@ jobs:
     runs-on: ubuntu-26.04
     # It installs the released binary and StGit, then runs one fork task.
     timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Check out the release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,10 +46,10 @@ jobs:
           ref: ${{ env.TAG }}
           persist-credentials: false
       - name: Install mise
-        uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+        uses: victor-software-house/actions/mise@411da5b4f0ff9b04f3ae71e496ab112202f9c007 # main, 2026-12-29
         with:
           version: 2026.12.20
-          install: false
+          install: "false"
       # A consumer with only the documented mise.toml, whose fork task is pinned to this
       # tag, installs the released binary and StGit and runs forkctl.
       - name: Run the released fork task
