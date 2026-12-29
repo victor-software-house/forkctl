@@ -565,3 +565,6 @@ fn present_error(command: &str, error: &ApiError) -> Document {
 fn display_list(values: &[String]) -> String {
     if values.is_empty() { "none".into() } else { values.join(", ") }
 }
+
+#[cfg(test)]
+mod tests;
