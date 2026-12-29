@@ -16,8 +16,9 @@ env:
   GIT_CONFIG_COUNT: "1"
   GIT_CONFIG_KEY_0: init.defaultBranch
   GIT_CONFIG_VALUE_0: main
-  # The CI profile; local work loads dev from .miserc.toml, which CI never does.
-  MISE_ENV: ci
+  # The CI, checks, and test profiles: verify runs cargo-deny and cargo-machete
+  # (checks) and the integration suite invokes StGit (test).
+  MISE_ENV: ci,checks,test
 
 concurrency:
   group: release-macos-${{ github.ref }}
@@ -36,9 +37,10 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
       - name: Install locked toolchain
-        uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+        uses: victor-software-house/actions/mise@411da5b4f0ff9b04f3ae71e496ab112202f9c007 # main, 2026-12-29
         with:
           version: 2026.12.20
+          mise_env: ci,checks,test
           # Manual gates prove provisioning without restoring an install cache.
           cache: ${{ github.event_name != 'workflow_dispatch' }}
       - name: Verify managed Rust installation

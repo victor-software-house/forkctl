@@ -44,10 +44,13 @@ jobs:
           ref: ${{ env.TAG }}
           persist-credentials: false
       - name: Install mise
-        uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
+        uses: victor-software-house/actions/mise@411da5b4f0ff9b04f3ae71e496ab112202f9c007 # main, 2026-12-29
         with:
           version: 2026.12.20
-          install: false
+          install: "false"
+          # This gate must prove a fresh consumer install without cached tools.
+          cache: "false"
+          remote_tasks_cache: "false"
       # A consumer with only the documented mise.toml, whose fork task is pinned to this
       # tag, installs the released binary and StGit and runs forkctl.
       - name: Run the released fork task
