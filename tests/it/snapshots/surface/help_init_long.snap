@@ -1,6 +1,5 @@
 ---
 source: tests/it/surface.rs
-assertion_line: 111
 expression: __ctl_rendered
 ---
 Usage: forkctl init [OPTIONS]
@@ -8,33 +7,28 @@ Usage: forkctl init [OPTIONS]
 Bootstrap a new contract or hydrate a fresh clone
 
 Repository
-┌────┬─────────────────────┬─────────────────────────┬─────────────────────────┐
-│    ┆ --upstream-remote   ┆ UPSTREAM_REMOTE         ┆ Fetch-only upstream     │
-│    ┆                     ┆                         ┆ remote name [env:       │
-│    ┆                     ┆                         ┆ FORKCTL_UPSTREAM_REMOTE │
-│    ┆                     ┆                         ┆ ]                       │
-│ -u ┆ --upstream-url      ┆ UPSTREAM_URL            ┆ Exact upstream          │
-│    ┆                     ┆                         ┆ repository URL [env:    │
-│    ┆                     ┆                         ┆ FORKCTL_UPSTREAM_URL]   │
-│    ┆ --upstream-ref      ┆ UPSTREAM_REF            ┆ Full upstream branch    │
-│    ┆                     ┆                         ┆ ref, such as            │
-│    ┆                     ┆                         ┆ refs/heads/main [env:   │
-│    ┆                     ┆                         ┆ FORKCTL_UPSTREAM_REF]   │
-│    ┆ --downstream-remote ┆ DOWNSTREAM_REMOTE       ┆ Downstream publication  │
-│    ┆                     ┆                         ┆ remote name [env:       │
-│    ┆                     ┆                         ┆ FORKCTL_DOWNSTREAM_REMO │
-│    ┆                     ┆                         ┆ TE]                     │
-│    ┆ --downstream-branch ┆ DOWNSTREAM_BRANCH       ┆ Managed downstream      │
-│    ┆                     ┆                         ┆ branch name [env:       │
-│    ┆                     ┆                         ┆ FORKCTL_DOWNSTREAM_BRAN │
-│    ┆                     ┆                         ┆ CH]                     │
-│    ┆ --publish           ┆ [rewrite|append|propose ┆ Default publish mode    │
-│    ┆                     ┆ ]                       ┆ for this repository     │
-│    ┆                     ┆                         ┆ [env: FORKCTL_PUBLISH]  │
-│ -b ┆ --base              ┆ BASE                    ┆ Initial full branch/tag │
-│    ┆                     ┆                         ┆ ref or commit SHA [env: │
-│    ┆                     ┆                         ┆ FORKCTL_BASE]           │
-└────┴─────────────────────┴─────────────────────────┴─────────────────────────┘
+┌────┬─────────────────────┬───────────────────┬───────────────────────────────┐
+│    ┆ --upstream-remote   ┆ UPSTREAM_REMOTE   ┆ Fetch-only upstream remote    │
+│    ┆                     ┆                   ┆ name [env:                    │
+│    ┆                     ┆                   ┆ FORKCTL_UPSTREAM_REMOTE]      │
+│ -u ┆ --upstream-url      ┆ UPSTREAM_URL      ┆ Exact upstream repository URL │
+│    ┆                     ┆                   ┆ [env: FORKCTL_UPSTREAM_URL]   │
+│    ┆ --upstream-ref      ┆ UPSTREAM_REF      ┆ Full upstream branch ref,     │
+│    ┆                     ┆                   ┆ such as refs/heads/main [env: │
+│    ┆                     ┆                   ┆ FORKCTL_UPSTREAM_REF]         │
+│    ┆ --downstream-remote ┆ DOWNSTREAM_REMOTE ┆ Downstream publication remote │
+│    ┆                     ┆                   ┆ name [env:                    │
+│    ┆                     ┆                   ┆ FORKCTL_DOWNSTREAM_REMOTE]    │
+│    ┆ --downstream-branch ┆ DOWNSTREAM_BRANCH ┆ Managed downstream branch     │
+│    ┆                     ┆                   ┆ name [env:                    │
+│    ┆                     ┆                   ┆ FORKCTL_DOWNSTREAM_BRANCH]    │
+│    ┆ --publish           ┆ [rewrite|append|  ┆ Default publish mode for this │
+│    ┆                     ┆ propose]          ┆ repository [env:              │
+│    ┆                     ┆                   ┆ FORKCTL_PUBLISH]              │
+│ -b ┆ --base              ┆ BASE              ┆ Initial full branch/tag ref   │
+│    ┆                     ┆                   ┆ or commit SHA [env:           │
+│    ┆                     ┆                   ┆ FORKCTL_BASE]                 │
+└────┴─────────────────────┴───────────────────┴───────────────────────────────┘
 
 Documents
 ┌────┬───────────┬─────────┬───────────────────────────────────────────────────┐
@@ -87,40 +81,34 @@ Execution
 └────┴───────────┴──┴──────────────────────────────────────────────────┘
 
 Output
-┌────┬────────────┬────────────────────────────────┬───────────────────────────┐
-│ -m ┆ --manifest ┆ MANIFEST                       ┆ Manifest path; defaults   │
-│    ┆            ┆                                ┆ to `patches/fork.yaml`    │
-│    ┆            ┆                                ┆ [env: FORKCTL_MANIFEST]   │
-│ -f ┆ --format   ┆ [pretty|json|tsv|csv|markdown] ┆ Output representation     │
-│    ┆            ┆                                ┆ [env: FORKCTL_FORMAT]     │
-│ -c ┆ --color    ┆ [auto|always|never]            ┆ Pretty-output colour      │
-│    ┆            ┆                                ┆ policy. JSON never        │
-│    ┆            ┆                                ┆ contains ANSI [default:   │
-│    ┆            ┆                                ┆ auto] [env:               │
-│    ┆            ┆                                ┆ FORKCTL_COLOR]            │
-│    ┆ --no-color ┆                                ┆ Force colourless pretty   │
-│    ┆            ┆                                ┆ output. Wins over         │
-│    ┆            ┆                                ┆ `--color`                 │
-│ -q ┆ --quiet    ┆                                ┆ Suppress successful       │
-│    ┆            ┆                                ┆ pretty output [env:       │
-│    ┆            ┆                                ┆ FORKCTL_QUIET]            │
-│    ┆ --stream   ┆                                ┆ Write each record when    │
-│    ┆            ┆                                ┆ the command produces it   │
-│    ┆            ┆                                ┆ [env: FORKCTL_STREAM]     │
-│    ┆ --json     ┆                                ┆ Shorthand for `--format   │
-│    ┆            ┆                                ┆ json` [env: FORKCTL_JSON] │
-└────┴────────────┴────────────────────────────────┴───────────────────────────┘
+┌────┬────────────┬───────────────────────┬────────────────────────────────────┐
+│ -m ┆ --manifest ┆ MANIFEST              ┆ Manifest path; defaults to         │
+│    ┆            ┆                       ┆ `patches/fork.yaml` [env:          │
+│    ┆            ┆                       ┆ FORKCTL_MANIFEST]                  │
+│ -f ┆ --format   ┆ [pretty|json|tsv|csv| ┆ Output representation [env:        │
+│    ┆            ┆ markdown]             ┆ FORKCTL_FORMAT]                    │
+│ -c ┆ --color    ┆ [auto|always|never]   ┆ Pretty-output colour policy. JSON  │
+│    ┆            ┆                       ┆ never contains ANSI [default:      │
+│    ┆            ┆                       ┆ auto] [env: FORKCTL_COLOR]         │
+│    ┆ --no-color ┆                       ┆ Force colourless pretty output.    │
+│    ┆            ┆                       ┆ Wins over `--color`                │
+│ -q ┆ --quiet    ┆                       ┆ Suppress successful pretty output  │
+│    ┆            ┆                       ┆ [env: FORKCTL_QUIET]               │
+│    ┆ --stream   ┆                       ┆ Write each record when the command │
+│    ┆            ┆                       ┆ produces it [env: FORKCTL_STREAM]  │
+│    ┆ --json     ┆                       ┆ Shorthand for `--format json`      │
+│    ┆            ┆                       ┆ [env: FORKCTL_JSON]                │
+└────┴────────────┴───────────────────────┴────────────────────────────────────┘
 
 Input
-┌──┬────────────────┬────────────────────────┬─────────────────────────────────┐
-│  ┆ --input        ┆ FILE                   ┆ Fill this command's arguments   │
-│  ┆                ┆                        ┆ from a document; `-` reads      │
-│  ┆                ┆                        ┆ stdin [env: FORKCTL_INPUT]      │
-│  ┆ --input-format ┆ [toml|yaml|jsonc|json] ┆ The document's format, which    │
-│  ┆                ┆                        ┆ stdin needs; a file's extension │
-│  ┆                ┆                        ┆ names it otherwise [env:        │
-│  ┆                ┆                        ┆ FORKCTL_INPUT_FORMAT]           │
-└──┴────────────────┴────────────────────────┴─────────────────────────────────┘
+┌──┬────────────────┬─────────────┬───────────────────────────────────────┐
+│  ┆ --input        ┆ FILE        ┆ Fill this command's arguments from a  │
+│  ┆                ┆             ┆ document; `-` reads stdin [env:       │
+│  ┆                ┆             ┆ FORKCTL_INPUT]                        │
+│  ┆ --input-format ┆ [toml|yaml| ┆ The document's format, which stdin    │
+│  ┆                ┆ jsonc|json] ┆ needs; a file's extension names it    │
+│  ┆                ┆             ┆ otherwise [env: FORKCTL_INPUT_FORMAT] │
+└──┴────────────────┴─────────────┴───────────────────────────────────────┘
 
 Help
 ┌────┬────────┬──┬──────────────────────────────────────┐
