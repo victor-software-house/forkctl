@@ -1,7 +1,7 @@
 use rstest::rstest;
 use serde_json::{Value, json};
 
-use super::{JournalCommand, OperationIntent, OperationState, TransitionIntent};
+use super::{JournalCommand, OperationIntent, OperationState};
 use crate::{manifest::RecoveryEvidence, protocol::OperationErrorDetails};
 
 #[rstest]
@@ -55,43 +55,35 @@ fn operation_error_details_serializes_snake_case_command(
 }
 
 #[test]
-fn operation_intent_deserializes_legacy_transition_shape() {
-    let legacy = json!({
+fn operation_intent_roundtrips_transition_record() {
+    let raw = json!({
         "action": "transition",
-        "patch": {
-            "name": "keep-foo",
-            "layer": "source",
-            "purpose": "Keep foo",
-            "upstream_status": "local-only",
-            "drop_when": "never",
-            "scope": ["src/foo.rs"],
-            "checks": []
-        },
-        "commit": "deadbeef",
-        "position": 1,
-        "reason": "paused"
+        "record": {
+            "patch": {
+                "name": "keep-foo",
+                "layer": "source",
+                "purpose": "Keep foo",
+                "upstream_status": "local-only",
+                "drop_when": "never",
+                "scope": ["src/foo.rs"],
+                "checks": []
+            },
+            "commit": "deadbeef",
+            "position": 1,
+            "reason": "paused",
+            "recovery": {
+                "tag": "refs/tags/recovery",
+                "tag_object": "123",
+                "old_base": "abc",
+                "old_tip": "def"
+            }
+        }
     });
     let intent: OperationIntent =
-        serde_json::from_value(legacy).expect("legacy transition intent must deserialize");
-    let OperationIntent::Transition(transition) = intent else {
+        serde_json::from_value(raw).expect("transition intent must deserialize");
+    let OperationIntent::Transition { record } = intent else {
         panic!("expected Transition intent");
     };
-    assert!(matches!(
-        transition,
-        TransitionIntent::Legacy {
-            patch: _,
-            commit: _,
-            position: _,
-            reason: _,
-        }
-    ));
-    let recovery = RecoveryEvidence {
-        tag: "refs/tags/recovery".into(),
-        tag_object: "123".into(),
-        old_base: "abc".into(),
-        old_tip: "def".into(),
-    };
-    let record = transition.into_disabled_patch(recovery);
     assert_eq!(record.patch.name, "keep-foo");
     assert_eq!(record.commit, "deadbeef");
     assert_eq!(record.position, 1);

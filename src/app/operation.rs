@@ -151,14 +151,13 @@ impl App {
         operation: OperationState,
         transition: PatchTransition,
     ) -> Result<CommandResult> {
-        let Some(OperationIntent::Transition(intent)) = operation.intent.clone() else {
+        let Some(OperationIntent::Transition { record }) = operation.intent.clone() else {
             return Err(DomainError::operation_conflict(
                 "patch transition operation has no typed intent",
                 Some(&operation),
             )
             .into());
         };
-        let record = intent.into_disabled_patch(operation.recovery.clone());
         self.continue_patch_transition(operation, transition, record)
     }
 

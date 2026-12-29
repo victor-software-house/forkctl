@@ -258,7 +258,7 @@ pub(crate) struct ApiError {
 }
 
 #[derive(Debug, Clone, Copy, EnumStr, JsonSchema, Serialize)]
-#[bok(rename_all = "snake_case", copy)]
+#[bok(rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ApiErrorCode {
     InvalidRequest,

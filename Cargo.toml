@@ -35,6 +35,9 @@ missing_debug_implementations = "deny"
 unreachable_pub = "deny"
 rust_2018_idioms = { level = "deny", priority = -1 }
 ambiguous_negative_literals = "deny"
+deprecated = "deny"
+deprecated_in_future = "deny"
+deprecated_safe = "deny"
 explicit_outlives_requirements = "deny"
 macro_use_extern_crate = "deny"
 meta_variable_misuse = "deny"
@@ -219,7 +222,7 @@ askama = { version = "=0.16.1", default-features = false, features = [
   "derive",
   "std",
 ] }
-bok = { version = "=0.0.4", default-features = false, features = ["enum-str"] }
+bok = { version = "=0.0.5", default-features = false, features = ["enum-str"] }
 clap = { version = "=4.6.10", default-features = false, features = [
   # clap does not build without it.
   "std",
@@ -231,7 +234,7 @@ clap = { version = "=4.6.10", default-features = false, features = [
   "error-context",
 ] }
 clap_complete = { version = "=4.6.11", features = ["unstable-dynamic"] }
-ctl-core = { version = "=0.9.0-rc.23", default-features = false, features = [
+ctl-core = { version = "=0.9.0-rc.26", default-features = false, features = [
   "app",
   "describe",
   "forge-blocking",
@@ -266,10 +269,10 @@ yamled = "=0.0.15"
 mimalloc = { version = "=0.1.52", default-features = false }
 
 [dev-dependencies]
-ctl-core = { version = "=0.9.0-rc.23", default-features = false, features = [
+ctl-core = { version = "=0.9.0-rc.26", default-features = false, features = [
   "app",
   "fixture",
 ] }
 indoc = "=2.0.9"
-insta = { version = "=1.48.0", features = ["json", "filters"] }
+insta = { version = "=1.49.0", default-features = false, features = ["json", "filters"] }
 rstest = { version = "=0.29.1", default-features = false }

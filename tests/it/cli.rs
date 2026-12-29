@@ -3,7 +3,7 @@
 
 use std::{fs, path::Path, process::Output, str};
 
-use indoc::{formatdoc, indoc};
+use indoc::formatdoc;
 use insta::assert_snapshot;
 use rstest::rstest;
 
@@ -270,13 +270,11 @@ fn direct_completion_includes_live_patch_names() {
     let candidates = fixture.forkctl(&["__candidates", "patch"]);
     assert!(candidates.status.success());
     assert_eq!(candidates.stderr, b"");
-    assert_eq!(
-        str::from_utf8(&candidates.stdout).unwrap(),
-        indoc! {"
-            fork-tooling
-            live-completion-patch
-        "}
-    );
+    let lines: Vec<&str> = str::from_utf8(&candidates.stdout)
+        .unwrap()
+        .lines()
+        .collect();
+    assert_eq!(lines, ["fork-tooling", "live-completion-patch"]);
 
     let quiet_candidates = fixture.forkctl(&["--quiet", "__candidates", "patch"]);
     assert!(quiet_candidates.status.success());

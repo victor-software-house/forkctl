@@ -59,7 +59,7 @@ pub(crate) struct Downstream {
     Serialize,
     ValueEnum,
 )]
-#[bok(rename_all = "lowercase", copy)]
+#[bok(rename_all = "lowercase")]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum PublishMode {
     /// Exact-lease rewrite of the downstream ref. Recovery tags keep the
@@ -194,24 +194,6 @@ pub(crate) struct DisabledPatch {
     pub position: usize,
     pub reason: String,
     pub recovery: RecoveryEvidence,
-}
-
-impl DisabledPatch {
-    pub(crate) fn from_legacy_transition(
-        patch: Patch,
-        commit: String,
-        position: usize,
-        reason: String,
-        recovery: RecoveryEvidence,
-    ) -> Self {
-        Self {
-            patch,
-            commit,
-            position,
-            reason,
-            recovery,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema, Serialize)]
