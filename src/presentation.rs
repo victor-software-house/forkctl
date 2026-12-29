@@ -1,14 +1,13 @@
-use ctl_core::{
-    Column, Document, Fields, Notice as UiNotice, NoticeLevel, Outcome, Present, Section, Table,
-    Text, doc,
-};
+use ctl_core::{Document, Outcome, Present, doc};
 use serde::{Serialize, Serializer};
 
-use crate::protocol::{
-    ApiError, ApiErrorCode, ApiResponse, CheckResult, CommandResult, ContractEditResult,
-    ExecutionMode, MutationPlan, OperationStatusResult, PatchListResult, PatchRefreshResult,
-    PatchSelectResult, PatchShowResult, PatchSummary, PatchTransitionResult, PublishResult,
-    RebaseResult, StatusResult, UpgradeResult,
+use crate::{
+    protocol::{
+        ApiError, ApiErrorCode, ApiResponse, CheckResult, CommandResult, ExecutionMode, InitResult,
+        MutationPlan, PatchEditResult, PatchRefreshResult, PatchShowResult, PatchSummary,
+        PatchTransitionResult, PublishResult, RebaseResult, StatusResult, UpgradeResult,
+    },
+    state::{ActivePatchState, OperationState},
 };
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -45,7 +44,6 @@ impl Report {
     pub(crate) fn json(value: serde_json::Value) -> Self {
         Self::Json(value)
     }
-
     pub(crate) fn text(value: impl Into<String>) -> Self {
         Self::Text(value.into())
     }
@@ -76,8 +74,8 @@ impl Present for Report {
                 update_notice,
                 error_stream: _,
             } => present_response(response, update_notice.as_deref()),
-            Self::Json(value) => Document::new().verbatim(value.to_string()),
-            Self::Text(value) => Document::new().verbatim(value.clone()),
+            Self::Json(value) => doc! { verbatim { value.to_string() } },
+            Self::Text(value) => doc! { verbatim { value.as_str() } },
         }
     }
 
@@ -87,22 +85,24 @@ impl Present for Report {
                 response,
                 update_notice: _,
                 error_stream: ErrorStream::Stderr,
-            } if matches!(
-                response.as_ref(),
+            } => match response.as_ref() {
                 ApiResponse::Error {
                     protocol_version: _,
                     command: _,
                     mode: _,
                     error: _,
-                }
-            ) =>
-            {
-                Outcome::Error
-            }
+                } => Outcome::Error,
+                ApiResponse::Success {
+                    protocol_version: _,
+                    command: _,
+                    mode: _,
+                    outcome: _,
+                } => Outcome::Success,
+            },
             Self::Response {
                 response: _,
                 update_notice: _,
-                error_stream: _,
+                error_stream: ErrorStream::Stdout,
             }
             | Self::Json(_)
             | Self::Text(_) => Outcome::Success,
@@ -115,48 +115,27 @@ impl Present for Report {
                 response,
                 update_notice: _,
                 error_stream: _,
-            } if matches!(
-                response.as_ref(),
+            } => match response.as_ref() {
                 ApiResponse::Error {
                     protocol_version: _,
                     command: _,
                     mode: _,
-                    error: ApiError {
-                        code: ApiErrorCode::InvalidRequest,
-                        message: _,
-                        causes: _,
-                        details: _,
-                        retryable: _,
-                        suggested_command: _,
-                    },
-                }
-            ) =>
-            {
-                2
-            }
-            Self::Response {
-                response,
-                update_notice: _,
-                error_stream: _,
-            } if matches!(
-                response.as_ref(),
+                    error,
+                } if matches!(error.code, ApiErrorCode::InvalidRequest) => 2,
                 ApiResponse::Error {
                     protocol_version: _,
                     command: _,
                     mode: _,
                     error: _,
-                }
-            ) =>
-            {
-                Outcome::Error.default_exit_code()
-            }
-            Self::Response {
-                response: _,
-                update_notice: _,
-                error_stream: _,
-            }
-            | Self::Json(_)
-            | Self::Text(_) => Outcome::Success.default_exit_code(),
+                } => Outcome::Error.default_exit_code(),
+                ApiResponse::Success {
+                    protocol_version: _,
+                    command: _,
+                    mode: _,
+                    outcome: _,
+                } => Outcome::Success.default_exit_code(),
+            },
+            Self::Json(_) | Self::Text(_) => Outcome::Success.default_exit_code(),
         }
     }
 }
@@ -168,26 +147,19 @@ fn present_response(response: &ApiResponse, update_notice: Option<&str>) -> Docu
             command,
             mode,
             outcome,
-        } => {
-            let notices: Vec<(String, &str)> = outcome
-                .notices
-                .iter()
-                .map(|notice| (format!("{:?}", notice.code), notice.message.as_str()))
-                .collect();
-            doc! {
-                h { "forkctl · " #(command) }
-                @if (*mode == ExecutionMode::Plan) {
-                    notice(success) { "mutation plan ready; no state changed" }
-                }
-                (append_result(Document::new(), &outcome.result))
-                @for (code, message) in notices {
-                    notice(warning, code) { (message) }
-                }
-                @if let Some(message) = update_notice {
-                    notice(warning) { (message) }
-                }
+        } => doc! {
+            h { "forkctl · " #(command) }
+            @if (*mode == ExecutionMode::Plan) {
+                notice(success) { "mutation plan ready; no state changed" }
             }
-        }
+            (present_result(&outcome.result))
+            @for notice in &outcome.notices {
+                notice(warning, format!("{:?}", notice.code)) { (notice.message.as_str()) }
+            }
+            @if let Some(message) = update_notice {
+                notice(warning) { (message) }
+            }
+        },
         ApiResponse::Error {
             protocol_version: _,
             command,
@@ -197,373 +169,320 @@ fn present_response(response: &ApiResponse, update_notice: Option<&str>) -> Docu
     }
 }
 
-fn append_result(document: Document, result: &CommandResult) -> Document {
+fn present_result(result: &CommandResult) -> Document {
     match result {
-        CommandResult::Init(result) => document.fields(
-            Fields::new()
-                .row("created", result.created.to_string())
-                .row("hydrated", result.hydrated.to_string())
-                .row("manifest", result.manifest.clone())
-                .row("base", result.base_target.commit.clone())
-                .row("bookkeeping", result.bookkeeping_commit.clone()),
-        ),
-        CommandResult::Status(result) => append_status(document, result),
-        CommandResult::Check(result) => append_check(document, result),
-        CommandResult::PatchList(result) => append_patch_list(document, result),
-        CommandResult::PatchShow(result) => append_patch_show(document, result),
-        CommandResult::PatchCreate(result) => document
-            .fields(Fields::new().row("active patch", result.active_patch.name().to_owned())),
-        CommandResult::PatchSelect(result) => document.fields(patch_select_fields(result)),
-        CommandResult::PatchEdit(result) => document.fields(
-            Fields::new()
-                .row("patch", result.patch.name.clone())
-                .row("old commit", result.old_commit.clone())
-                .row("new commit", result.new_commit.clone())
-                .row("generated", display_list(&result.generated_paths)),
-        ),
-        CommandResult::PatchRefresh(result) => document.fields(patch_refresh_fields(result)),
-        CommandResult::PatchFinish(result) => document.fields(
-            Fields::new()
-                .row("patch", result.patch.clone())
-                .row("check", "passed"),
-        ),
+        CommandResult::Init(result) => present_init(result),
+        CommandResult::Status(result) => present_status(result),
+        CommandResult::Check(result) => present_check(result),
+        CommandResult::PatchList(result) => present_patch_rows(&result.patches),
+        CommandResult::PatchShow(result) => present_patch_show(result),
+        CommandResult::PatchCreate(result) => doc! {
+            fields {
+                "active patch" => result.active_patch.name(),
+            }
+        },
+        CommandResult::PatchSelect(result) => doc! {
+            fields {
+                "previous" => result.previous.as_ref().map_or("none", ActivePatchState::name),
+                "active patch" => result.active_patch.name(),
+            }
+        },
+        CommandResult::PatchEdit(result) => present_patch_edit(result),
+        CommandResult::PatchRefresh(result) => present_patch_refresh(result),
+        CommandResult::PatchFinish(result) => doc! {
+            fields {
+                "patch" => result.patch.as_str(),
+                "check" => "passed",
+            }
+        },
         CommandResult::PatchRemove(result)
         | CommandResult::PatchDisable(result)
-        | CommandResult::PatchEnable(result) => document.fields(patch_transition_fields(result)),
-        CommandResult::ContractEdit(result) => document.fields(contract_edit_fields(result)),
-        CommandResult::Upgrade(result) => document.fields(upgrade_fields(result)),
-        CommandResult::Rebase(result) => document.fields(rebase_fields(result)),
-        CommandResult::Publish(result) => append_publish(document, result),
-        CommandResult::OperationStatus(result) => append_operation(document, result),
-        CommandResult::OperationContinue(result) => document.fields(
-            Fields::new().row(
-                "operation",
-                result
+        | CommandResult::PatchEnable(result) => present_patch_transition(result),
+        CommandResult::ContractEdit(result) => doc! {
+            fields {
+                "allowed base globs" => result.contracts.allow_base.len().to_string(),
+                "required text assertions" => result.contracts.required_text.len().to_string(),
+                "check" => "passed",
+            }
+        },
+        CommandResult::Upgrade(result) => present_upgrade(result),
+        CommandResult::Rebase(result) => present_rebase(result),
+        CommandResult::Publish(result) => present_publish(result),
+        CommandResult::OperationStatus(result) => present_operation(result.operation.as_ref()),
+        CommandResult::OperationContinue(result) => doc! {
+            fields {
+                "operation" => result
                     .operation
                     .as_ref()
-                    .map_or_else(|| "completed".into(), |value| value.id.clone()),
-            ),
-        ),
-        CommandResult::OperationAbort(result) => document.fields(
-            Fields::new()
-                .row("operation", result.operation_id.clone())
-                .row("restored tip", result.restored_tip.clone()),
-        ),
-        CommandResult::Plan(result) => document.fields(plan_fields(result)),
+                    .map_or("completed", |value| value.id.as_str()),
+            }
+        },
+        CommandResult::OperationAbort(result) => doc! {
+            fields {
+                "operation" => result.operation_id.as_str(),
+                "restored tip" => result.restored_tip.as_str(),
+            }
+        },
+        CommandResult::Plan(result) => present_plan(result),
     }
 }
 
-fn patch_select_fields(result: &PatchSelectResult) -> Fields {
-    Fields::new()
-        .row(
-            "previous",
-            result
-                .previous
+fn present_init(result: &InitResult) -> Document {
+    doc! {
+        fields {
+            "created" => result.created.to_string(),
+            "hydrated" => result.hydrated.to_string(),
+            "manifest" => result.manifest.as_str(),
+            "base" => result.base_target.commit.as_str(),
+            "bookkeeping" => result.bookkeeping_commit.as_str(),
+        }
+    }
+}
+
+fn present_patch_edit(result: &PatchEditResult) -> Document {
+    doc! {
+        fields {
+            "patch" => result.patch.name.as_str(),
+            "old commit" => result.old_commit.as_str(),
+            "new commit" => result.new_commit.as_str(),
+            "generated" => display_list(&result.generated_paths),
+        }
+    }
+}
+
+fn present_patch_refresh(result: &PatchRefreshResult) -> Document {
+    doc! {
+        fields {
+            "patch" => result.patch.as_str(),
+            "captured" => display_list(&result.captured_paths),
+            "old commit" => result.old_commit.as_deref().unwrap_or("draft"),
+            "new commit" => result.new_commit.as_str(),
+            "generated" => display_list(&result.generated_paths),
+        }
+    }
+}
+
+fn present_patch_transition(result: &PatchTransitionResult) -> Document {
+    doc! {
+        fields {
+            "patch" => result.patch.as_str(),
+            "former commit" => result.commit.as_str(),
+            "new tip" => result.new_tip.as_str(),
+            "recovery" => result.recovery_tag.as_str(),
+            "check" => "passed",
+        }
+    }
+}
+
+fn present_upgrade(result: &UpgradeResult) -> Document {
+    doc! {
+        fields {
+            "from schema" => result.from_schema.to_string(),
+            "to schema" => result.to_schema.to_string(),
+            @if (result.check.is_none()) {
+                "manifest" => "already current",
+            } else {
+                "generated" => display_list(&result.generated_paths),
+                "check" => "passed",
+            }
+        }
+    }
+}
+
+fn present_rebase(result: &RebaseResult) -> Document {
+    doc! {
+        fields {
+            "target" => result.selected_target.as_str(),
+            "old tip" => result.recovery.0.old_tip.as_str(),
+            "new tip" => result.new_tip.as_str(),
+            "recovery" => result.recovery.0.tag.as_str(),
+            "report" => result.report_path.as_str(),
+            "dropped" => display_list(&result.dropped_patches),
+            "paths changed" => display_list(&result.path_changed_patches),
+        }
+    }
+}
+
+fn present_plan(result: &MutationPlan) -> Document {
+    doc! {
+        fields {
+            "command" => result.command.as_str(),
+            "reads" => display_list(&result.reads),
+            "writes" => display_list(&result.writes),
+            "hooks" => display_list(&result.hooks),
+            "ref updates" => display_list(&result.ref_updates),
+            "paths" => display_list(&result.paths),
+            "confirmation" => if result.requires_confirmation {
+                "required"
+            } else {
+                "not required"
+            },
+        }
+    }
+}
+
+fn present_publish(result: &PublishResult) -> Document {
+    let publication = match (
+        result.already_published,
+        result.proposal_branch.as_deref(),
+        result.fast_forward,
+    ) {
+        (true, _, _) => "already published".to_owned(),
+        (false, Some(branch), _) => format!(
+            "proposal {}",
+            result.proposal_url.as_deref().unwrap_or(branch)
+        ),
+        (false, None, true) => "fast-forward".to_owned(),
+        (false, None, false) => "leased rewrite".to_owned(),
+    };
+    let recovery = if result.recovery_tags.is_empty() {
+        "not required".to_owned()
+    } else {
+        result.recovery_tags.join(", ")
+    };
+    doc! {
+        fields {
+            "branch" => result.branch.as_str(),
+            "head" => result.head.as_str(),
+            "mode" => result.mode.to_string(),
+            "publication" => publication,
+            "recovery" => recovery,
+            "lease" => result.expected_lease.as_str(),
+        }
+    }
+}
+
+fn present_status(result: &StatusResult) -> Document {
+    let branch = result.current_branch.as_deref().unwrap_or("detached");
+    let downstream_sha = result.downstream_sha.as_deref().unwrap_or("unavailable");
+    let check_status = if result.check.ok {
+        "passed"
+    } else {
+        result.check.message.as_deref().unwrap_or("failed")
+    };
+    doc! {
+        fields {
+            "repository" => result.repository.as_str(),
+            "manifest" => result.manifest.as_str(),
+            "branch" => { #(branch) " (declared " #(result.downstream.0.branch) ")" },
+            "publish" => result.downstream.0.publish.to_string(),
+            "downstream" => { #(result.downstream.0.remote) " " #(downstream_sha) },
+            "base" => { #(result.base.0.target.selector) " " #(result.base.0.stack) },
+            "active" => result
+                .active_patch
                 .as_ref()
-                .map_or_else(|| "none".into(), |value| value.name().to_owned()),
-        )
-        .row("active patch", result.active_patch.name().to_owned())
-}
-
-fn patch_refresh_fields(result: &PatchRefreshResult) -> Fields {
-    Fields::new()
-        .row("patch", result.patch.clone())
-        .row("captured", display_list(&result.captured_paths))
-        .row(
-            "old commit",
-            result.old_commit.clone().unwrap_or_else(|| "draft".into()),
-        )
-        .row("new commit", result.new_commit.clone())
-        .row("generated", display_list(&result.generated_paths))
-}
-
-fn patch_transition_fields(result: &PatchTransitionResult) -> Fields {
-    Fields::new()
-        .row("patch", result.patch.clone())
-        .row("former commit", result.commit.clone())
-        .row("new tip", result.new_tip.clone())
-        .row("recovery", result.recovery_tag.clone())
-        .row("check", "passed")
-}
-
-fn contract_edit_fields(result: &ContractEditResult) -> Fields {
-    Fields::new()
-        .row(
-            "allowed base globs",
-            result.contracts.allow_base.len().to_string(),
-        )
-        .row(
-            "required text assertions",
-            result.contracts.required_text.len().to_string(),
-        )
-        .row("check", "passed")
-}
-
-fn upgrade_fields(result: &UpgradeResult) -> Fields {
-    let fields = Fields::new()
-        .row("from schema", result.from_schema.to_string())
-        .row("to schema", result.to_schema.to_string());
-    if result.check.is_none() {
-        return fields.row("manifest", "already current");
+                .map_or("none", |value| value.name()),
+            "staged" => display_list(&result.worktree.staged),
+            "unstaged" => display_list(&result.worktree.unstaged),
+            "untracked" => display_list(&result.worktree.untracked),
+            "check" => check_status,
+        }
+        (present_patch_rows(&result.patches))
+        (present_operation(result.operation.as_ref()))
     }
-    fields
-        .row("generated", display_list(&result.generated_paths))
-        .row("check", "passed")
 }
 
-fn rebase_fields(result: &RebaseResult) -> Fields {
-    Fields::new()
-        .row("target", result.selected_target.clone())
-        .row("old tip", result.recovery.0.old_tip.clone())
-        .row("new tip", result.new_tip.clone())
-        .row("recovery", result.recovery.0.tag.clone())
-        .row("report", result.report_path.clone())
-        .row("dropped", display_list(&result.dropped_patches))
-        .row("paths changed", display_list(&result.path_changed_patches))
-}
-
-fn plan_fields(result: &MutationPlan) -> Fields {
-    Fields::new()
-        .row("command", result.command.clone())
-        .row("reads", display_list(&result.reads))
-        .row("writes", display_list(&result.writes))
-        .row("hooks", display_list(&result.hooks))
-        .row("ref updates", display_list(&result.ref_updates))
-        .row("paths", display_list(&result.paths))
-        .row(
-            "confirmation",
-            if result.requires_confirmation { "required" } else { "not required" },
-        )
-}
-
-fn append_publish(document: Document, result: &PublishResult) -> Document {
-    document.fields(
-        Fields::new()
-            .row("branch", result.branch.clone())
-            .row("head", result.head.clone())
-            .row("mode", result.mode.to_string())
-            .row(
-                "publication",
-                match (
-                    result.already_published,
-                    result.proposal_branch.as_deref(),
-                    result.fast_forward,
-                ) {
-                    (true, _, _) => "already published".into(),
-                    (false, Some(branch), _) => format!(
-                        "proposal {}",
-                        result.proposal_url.as_deref().unwrap_or(branch)
-                    ),
-                    (false, None, true) => "fast-forward".into(),
-                    (false, None, false) => "leased rewrite".into(),
-                },
-            )
-            .row(
-                "recovery",
-                if result.recovery_tags.is_empty() {
-                    "not required".into()
-                } else {
-                    result.recovery_tags.join(", ")
-                },
-            )
-            .row("lease", result.expected_lease.clone()),
-    )
-}
-
-fn append_status(document: Document, result: &StatusResult) -> Document {
-    let document = document.fields(
-        Fields::new()
-            .row("repository", result.repository.clone())
-            .row("manifest", result.manifest.clone())
-            .row(
-                "branch",
-                format!(
-                    "{} (declared {})",
-                    result.current_branch.as_deref().unwrap_or("detached"),
-                    result.downstream.0.branch
-                ),
-            )
-            .row("publish", result.downstream.0.publish.to_string())
-            .row(
-                "downstream",
-                format!(
-                    "{} {}",
-                    result.downstream.0.remote,
-                    result.downstream_sha.as_deref().unwrap_or("unavailable")
-                ),
-            )
-            .row(
-                "base",
-                format!("{} {}", result.base.0.target.selector, result.base.0.stack),
-            )
-            .row(
-                "active",
-                result
-                    .active_patch
-                    .as_ref()
-                    .map_or_else(|| "none".into(), |value| value.name().to_owned()),
-            )
-            .row("staged", display_list(&result.worktree.staged))
-            .row("unstaged", display_list(&result.worktree.unstaged))
-            .row("untracked", display_list(&result.worktree.untracked))
-            .row(
-                "check",
-                if result.check.ok {
-                    "passed".into()
-                } else {
-                    result
-                        .check
-                        .message
-                        .clone()
-                        .unwrap_or_else(|| "failed".into())
-                },
-            ),
-    );
-    let document = append_patch_rows(document, &result.patches);
-    append_operation(
-        document,
-        &OperationStatusResult {
-            operation: result.operation.clone(),
-        },
-    )
-}
-
-fn append_check(document: Document, result: &CheckResult) -> Document {
-    document
-        .notice(UiNotice::new(NoticeLevel::Success, "check passed"))
-        .fields(
-            Fields::new()
-                .row("scope", format!("{:?}", result.scope).to_lowercase())
-                .row(
-                    "patch",
-                    result.patch.clone().unwrap_or_else(|| "repository".into()),
-                )
-                .row("checked paths", display_list(&result.checked_paths))
-                .row(
-                    "canonical",
-                    result
-                        .canonical_base
-                        .clone()
-                        .unwrap_or_else(|| "n/a".into()),
-                )
-                .row(
-                    "stack base",
-                    result.stack_base.clone().unwrap_or_else(|| "n/a".into()),
-                )
-                .row(
-                    "patch count",
-                    result
-                        .patch_count
-                        .map_or_else(|| "n/a".into(), |value| value.to_string()),
-                )
-                .row(
-                    "declared checks",
-                    result
-                        .declared_checks
-                        .map_or_else(|| "n/a".into(), |value| value.to_string()),
-                )
-                .row(
-                    "source tree",
-                    result.source_tree.clone().unwrap_or_else(|| "n/a".into()),
-                ),
-        )
-}
-
-fn append_patch_list(document: Document, result: &PatchListResult) -> Document {
-    append_patch_rows(document, &result.patches)
-}
-
-fn append_patch_rows(document: Document, patches: &[PatchSummary]) -> Document {
-    if patches.is_empty() {
-        return document.paragraph(Text::new().muted("no patches"));
+fn present_check(result: &CheckResult) -> Document {
+    doc! {
+        notice(success) { "check passed" }
+        fields {
+            "scope" => format!("{:?}", result.scope).to_lowercase(),
+            "patch" => result.patch.as_deref().unwrap_or("repository"),
+            "checked paths" => display_list(&result.checked_paths),
+            "canonical" => result.canonical_base.as_deref().unwrap_or("n/a"),
+            "stack base" => result.stack_base.as_deref().unwrap_or("n/a"),
+            "patch count" => result
+                .patch_count
+                .map_or_else(|| "n/a".to_owned(), |value| value.to_string()),
+            "declared checks" => result
+                .declared_checks
+                .map_or_else(|| "n/a".to_owned(), |value| value.to_string()),
+            "source tree" => result.source_tree.as_deref().unwrap_or("n/a"),
+        }
     }
-    let table = patches.iter().fold(
-        Table::new([
-            Column::text("state"),
-            Column::id("patch"),
-            Column::text("layer"),
-            Column::text("commit"),
-            Column::text("active"),
-        ]),
-        |table, patch| {
-            table.row([
-                patch.state.clone(),
-                patch.name.clone(),
-                format!("{:?}", patch.layer).to_lowercase(),
-                patch.commit.clone().unwrap_or_else(|| "draft".into()),
-                if patch.active { "yes".into() } else { String::new() },
-            ])
-        },
-    );
-    document.table(table)
 }
 
-fn append_patch_show(document: Document, result: &PatchShowResult) -> Document {
-    document.fields(
-        Fields::new()
-            .row("patch", result.patch.name.clone())
-            .row("layer", format!("{:?}", result.patch.layer).to_lowercase())
-            .row("purpose", result.patch.purpose.clone())
-            .row("upstream status", result.patch.upstream_status.clone())
-            .row("drop when", result.patch.drop_when.clone())
-            .row(
-                "trailers",
-                display_list(
-                    &result
-                        .patch
-                        .trailers
-                        .iter()
-                        .map(|trailer| format!("{}: {}", trailer.key, trailer.text))
-                        .collect::<Vec<_>>(),
-                ),
-            )
-            .row("scope", display_list(&result.patch.scope))
-            .row(
-                "commit",
-                result.commit.clone().unwrap_or_else(|| "draft".into()),
-            )
-            .row("changed paths", display_list(&result.changed_paths))
-            .row(
-                "export",
-                result.export.clone().unwrap_or_else(|| "none".into()),
-            )
-            .row("active", result.active.to_string()),
-    )
+fn present_patch_rows(patches: &[PatchSummary]) -> Document {
+    doc! {
+        @if (patches.is_empty()) {
+            p { muted("no patches") }
+        } else {
+            table {
+                head { "state", id("patch"), "layer", "commit", "active" }
+                @for patch in patches {
+                    row {
+                        patch.state.as_str(),
+                        patch.name.as_str(),
+                        format!("{:?}", patch.layer).to_lowercase(),
+                        patch.commit.as_deref().unwrap_or("draft"),
+                        if patch.active { "yes" } else { "" },
+                    }
+                }
+            }
+        }
+    }
 }
 
-fn append_operation(document: Document, result: &OperationStatusResult) -> Document {
-    let body = result.operation.as_ref().map_or_else(
-        || Document::new().paragraph(Text::new().muted("none")),
-        |operation| {
-            Document::new().fields(
-                Fields::new()
-                    .row("id", operation.id.clone())
-                    .row("command", operation.command.as_str())
-                    .row("phase", operation.phase.clone())
-                    .row("recovery", operation.recovery.tag.clone())
-                    .row("next", display_list(&operation.next_actions)),
-            )
-        },
-    );
-    document.section(Section::new("operation", body))
+fn present_patch_show(result: &PatchShowResult) -> Document {
+    let trailers: Vec<String> = result
+        .patch
+        .trailers
+        .iter()
+        .map(|trailer| format!("{}: {}", trailer.key, trailer.text))
+        .collect();
+    doc! {
+        fields {
+            "patch" => result.patch.name.as_str(),
+            "layer" => format!("{:?}", result.patch.layer).to_lowercase(),
+            "purpose" => result.patch.purpose.as_str(),
+            "upstream status" => result.patch.upstream_status.as_str(),
+            "drop when" => result.patch.drop_when.as_str(),
+            "trailers" => display_list(&trailers),
+            "scope" => display_list(&result.patch.scope),
+            "commit" => result.commit.as_deref().unwrap_or("draft"),
+            "changed paths" => display_list(&result.changed_paths),
+            "export" => result.export.as_deref().unwrap_or("none"),
+            "active" => result.active.to_string(),
+        }
+    }
+}
+
+fn present_operation(operation: Option<&OperationState>) -> Document {
+    doc! {
+        section("operation") {
+            @if let Some(operation) = operation {
+                fields {
+                    "id" => operation.id.as_str(),
+                    "command" => operation.command.as_str(),
+                    "phase" => operation.phase.as_str(),
+                    "recovery" => operation.recovery.tag.as_str(),
+                    "next" => display_list(&operation.next_actions),
+                }
+            } else {
+                p { muted("none") }
+            }
+        }
+    }
 }
 
 fn present_error(command: &str, error: &ApiError) -> Document {
-    let mut fields = Fields::new().row("code", error.code.to_string());
-    for cause in &error.causes {
-        fields = fields.row("caused by", cause.clone());
+    doc! {
+        h { "forkctl · " #(command) " · error" }
+        notice(error) { (error.message.as_str()) }
+        fields {
+            "code" => error.code.to_string(),
+            @for cause in &error.causes {
+                "caused by" => cause.as_str(),
+            }
+            @if let Some(suggested) = &error.suggested_command {
+                "next" => { code(suggested) },
+            }
+        }
     }
-    if let Some(command) = &error.suggested_command {
-        fields = fields.row("next", Text::new().code(command.clone()));
-    }
-    Document::new()
-        .heading(format!("forkctl · {command} · error"))
-        .notice(UiNotice::new(NoticeLevel::Error, error.message.clone()))
-        .fields(fields)
 }
 
 fn display_list(values: &[String]) -> String {
-    if values.is_empty() { "none".into() } else { values.join(", ") }
+    if values.is_empty() { "none".to_owned() } else { values.join(", ") }
 }
 
 #[cfg(test)]
