@@ -13,7 +13,8 @@ on:
         description: Published release tag, such as v0.0.29
         required: true
 
-permissions: {}
+permissions:
+  contents: read
 
 env:
   GIT_CONFIG_COUNT: "1"
@@ -36,9 +37,6 @@ jobs:
     runs-on: ubuntu-26.04
     # It installs the released binary and StGit, then runs one fork task.
     timeout-minutes: 15
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - name: Check out the release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,6 +48,9 @@ jobs:
         with:
           version: 2026.12.20
           install: "false"
+          # This gate must prove a fresh consumer install without cached tools.
+          cache: "false"
+          remote_tasks_cache: "false"
       # A consumer with only the documented mise.toml, whose fork task is pinned to this
       # tag, installs the released binary and StGit and runs forkctl.
       - name: Run the released fork task
