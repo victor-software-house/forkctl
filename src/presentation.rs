@@ -3,10 +3,11 @@ use serde::{Serialize, Serializer};
 
 use crate::{
     protocol::{
-        ApiError, ApiErrorCode, ApiResponse, CheckResult, CommandResult, ExecutionMode,
-        PatchShowResult, PatchSummary, PublishResult, StatusResult,
+        ApiError, ApiErrorCode, ApiResponse, CheckResult, CommandResult, ExecutionMode, InitResult,
+        MutationPlan, PatchEditResult, PatchRefreshResult, PatchShowResult, PatchSummary,
+        PatchTransitionResult, PublishResult, RebaseResult, StatusResult, UpgradeResult,
     },
-    state::OperationState,
+    state::{ActivePatchState, OperationState},
 };
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -170,27 +171,33 @@ fn present_response(response: &ApiResponse, update_notice: Option<&str>) -> Docu
 
 fn present_result(result: &CommandResult) -> Document {
     match result {
-        CommandResult::Init(result) => doc! {
-            fields {
-                "created" => result.created.to_string(),
-                "hydrated" => result.hydrated.to_string(),
-                "manifest" => result.manifest.as_str(),
-                "base" => result.base_target.commit.as_str(),
-                "bookkeeping" => result.bookkeeping_commit.as_str(),
-            }
-        },
+        CommandResult::Init(result) => present_init(result),
         CommandResult::Status(result) => present_status(result),
         CommandResult::Check(result) => present_check(result),
-        CommandResult::PatchList(_)
-        | CommandResult::PatchShow(_)
-        | CommandResult::PatchCreate(_)
-        | CommandResult::PatchSelect(_)
-        | CommandResult::PatchEdit(_)
-        | CommandResult::PatchRefresh(_)
-        | CommandResult::PatchFinish(_)
-        | CommandResult::PatchRemove(_)
-        | CommandResult::PatchDisable(_)
-        | CommandResult::PatchEnable(_) => present_patch_result(result),
+        CommandResult::PatchList(result) => present_patch_rows(&result.patches),
+        CommandResult::PatchShow(result) => present_patch_show(result),
+        CommandResult::PatchCreate(result) => doc! {
+            fields {
+                "active patch" => result.active_patch.name(),
+            }
+        },
+        CommandResult::PatchSelect(result) => doc! {
+            fields {
+                "previous" => result.previous.as_ref().map_or("none", ActivePatchState::name),
+                "active patch" => result.active_patch.name(),
+            }
+        },
+        CommandResult::PatchEdit(result) => present_patch_edit(result),
+        CommandResult::PatchRefresh(result) => present_patch_refresh(result),
+        CommandResult::PatchFinish(result) => doc! {
+            fields {
+                "patch" => result.patch.as_str(),
+                "check" => "passed",
+            }
+        },
+        CommandResult::PatchRemove(result)
+        | CommandResult::PatchDisable(result)
+        | CommandResult::PatchEnable(result) => present_patch_transition(result),
         CommandResult::ContractEdit(result) => doc! {
             fields {
                 "allowed base globs" => result.contracts.allow_base.len().to_string(),
@@ -198,29 +205,8 @@ fn present_result(result: &CommandResult) -> Document {
                 "check" => "passed",
             }
         },
-        CommandResult::Upgrade(result) => doc! {
-            fields {
-                "from schema" => result.from_schema.to_string(),
-                "to schema" => result.to_schema.to_string(),
-                @if (result.check.is_none()) {
-                    "manifest" => "already current",
-                } else {
-                    "generated" => display_list(&result.generated_paths),
-                    "check" => "passed",
-                }
-            }
-        },
-        CommandResult::Rebase(result) => doc! {
-            fields {
-                "target" => result.selected_target.as_str(),
-                "old tip" => result.recovery.0.old_tip.as_str(),
-                "new tip" => result.new_tip.as_str(),
-                "recovery" => result.recovery.0.tag.as_str(),
-                "report" => result.report_path.as_str(),
-                "dropped" => display_list(&result.dropped_patches),
-                "paths changed" => display_list(&result.path_changed_patches),
-            }
-        },
+        CommandResult::Upgrade(result) => present_upgrade(result),
+        CommandResult::Rebase(result) => present_rebase(result),
         CommandResult::Publish(result) => present_publish(result),
         CommandResult::OperationStatus(result) => present_operation(result.operation.as_ref()),
         CommandResult::OperationContinue(result) => doc! {
@@ -237,84 +223,101 @@ fn present_result(result: &CommandResult) -> Document {
                 "restored tip" => result.restored_tip.as_str(),
             }
         },
-        CommandResult::Plan(result) => doc! {
-            fields {
-                "command" => result.command.as_str(),
-                "reads" => display_list(&result.reads),
-                "writes" => display_list(&result.writes),
-                "hooks" => display_list(&result.hooks),
-                "ref updates" => display_list(&result.ref_updates),
-                "paths" => display_list(&result.paths),
-                "confirmation" => if result.requires_confirmation {
-                    "required"
-                } else {
-                    "not required"
-                },
-            }
-        },
+        CommandResult::Plan(result) => present_plan(result),
     }
 }
 
-fn present_patch_result(result: &CommandResult) -> Document {
-    match result {
-        CommandResult::PatchList(result) => present_patch_rows(&result.patches),
-        CommandResult::PatchShow(result) => present_patch_show(result),
-        CommandResult::PatchCreate(result) => doc! {
-            fields {
-                "active patch" => result.active_patch.name(),
-            }
-        },
-        CommandResult::PatchSelect(result) => doc! {
-            fields {
-                "previous" => result.previous.as_ref().map_or("none", |value| value.name()),
-                "active patch" => result.active_patch.name(),
-            }
-        },
-        CommandResult::PatchEdit(result) => doc! {
-            fields {
-                "patch" => result.patch.name.as_str(),
-                "old commit" => result.old_commit.as_str(),
-                "new commit" => result.new_commit.as_str(),
+fn present_init(result: &InitResult) -> Document {
+    doc! {
+        fields {
+            "created" => result.created.to_string(),
+            "hydrated" => result.hydrated.to_string(),
+            "manifest" => result.manifest.as_str(),
+            "base" => result.base_target.commit.as_str(),
+            "bookkeeping" => result.bookkeeping_commit.as_str(),
+        }
+    }
+}
+
+fn present_patch_edit(result: &PatchEditResult) -> Document {
+    doc! {
+        fields {
+            "patch" => result.patch.name.as_str(),
+            "old commit" => result.old_commit.as_str(),
+            "new commit" => result.new_commit.as_str(),
+            "generated" => display_list(&result.generated_paths),
+        }
+    }
+}
+
+fn present_patch_refresh(result: &PatchRefreshResult) -> Document {
+    doc! {
+        fields {
+            "patch" => result.patch.as_str(),
+            "captured" => display_list(&result.captured_paths),
+            "old commit" => result.old_commit.as_deref().unwrap_or("draft"),
+            "new commit" => result.new_commit.as_str(),
+            "generated" => display_list(&result.generated_paths),
+        }
+    }
+}
+
+fn present_patch_transition(result: &PatchTransitionResult) -> Document {
+    doc! {
+        fields {
+            "patch" => result.patch.as_str(),
+            "former commit" => result.commit.as_str(),
+            "new tip" => result.new_tip.as_str(),
+            "recovery" => result.recovery_tag.as_str(),
+            "check" => "passed",
+        }
+    }
+}
+
+fn present_upgrade(result: &UpgradeResult) -> Document {
+    doc! {
+        fields {
+            "from schema" => result.from_schema.to_string(),
+            "to schema" => result.to_schema.to_string(),
+            @if (result.check.is_none()) {
+                "manifest" => "already current",
+            } else {
                 "generated" => display_list(&result.generated_paths),
-            }
-        },
-        CommandResult::PatchRefresh(result) => doc! {
-            fields {
-                "patch" => result.patch.as_str(),
-                "captured" => display_list(&result.captured_paths),
-                "old commit" => result.old_commit.as_deref().unwrap_or("draft"),
-                "new commit" => result.new_commit.as_str(),
-                "generated" => display_list(&result.generated_paths),
-            }
-        },
-        CommandResult::PatchFinish(result) => doc! {
-            fields {
-                "patch" => result.patch.as_str(),
                 "check" => "passed",
             }
-        },
-        CommandResult::PatchRemove(result)
-        | CommandResult::PatchDisable(result)
-        | CommandResult::PatchEnable(result) => doc! {
-            fields {
-                "patch" => result.patch.as_str(),
-                "former commit" => result.commit.as_str(),
-                "new tip" => result.new_tip.as_str(),
-                "recovery" => result.recovery_tag.as_str(),
-                "check" => "passed",
-            }
-        },
-        CommandResult::Init(_)
-        | CommandResult::Status(_)
-        | CommandResult::Check(_)
-        | CommandResult::ContractEdit(_)
-        | CommandResult::Upgrade(_)
-        | CommandResult::Rebase(_)
-        | CommandResult::Publish(_)
-        | CommandResult::OperationStatus(_)
-        | CommandResult::OperationContinue(_)
-        | CommandResult::OperationAbort(_)
-        | CommandResult::Plan(_) => Document::new(),
+        }
+    }
+}
+
+fn present_rebase(result: &RebaseResult) -> Document {
+    doc! {
+        fields {
+            "target" => result.selected_target.as_str(),
+            "old tip" => result.recovery.0.old_tip.as_str(),
+            "new tip" => result.new_tip.as_str(),
+            "recovery" => result.recovery.0.tag.as_str(),
+            "report" => result.report_path.as_str(),
+            "dropped" => display_list(&result.dropped_patches),
+            "paths changed" => display_list(&result.path_changed_patches),
+        }
+    }
+}
+
+fn present_plan(result: &MutationPlan) -> Document {
+    doc! {
+        fields {
+            "command" => result.command.as_str(),
+            "reads" => display_list(&result.reads),
+            "writes" => display_list(&result.writes),
+            "hooks" => display_list(&result.hooks),
+            "ref updates" => display_list(&result.ref_updates),
+            "paths" => display_list(&result.paths),
+            "confirmation" => if result.requires_confirmation {
+                "required"
+            } else {
+                "not required"
+            },
+        }
     }
 }
 
