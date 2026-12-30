@@ -31,15 +31,15 @@ Depends on `ctl-git` and `ctl-forge` from [ctl-core][ctl-core-repo] (`CTC-096`).
 - Local bare and non-GitHub remotes in bootstrap `init` retain the existing `git push --force-with-lease` path.
 - Affected specs: [bootstrap][spec-bootstrap], [publish-proposal][spec-proposal].
 
-[tasks]: ../../../tasks.yaml
-[cargo-toml]: ../../../Cargo.toml
-[agents]: ../../../AGENTS.md
-[readme]: ../../../README.md
-[init-rs]: ../../../src/app/init.rs
-[publish-rs]: ../../../src/app/publish.rs
-[skill-rs]: ../../../src/cli/skill.rs
-[skill-topics]: ../../../src/cli/skill/topics.rs
-[spec-bootstrap]: ../../specs/bootstrap/spec.md
-[spec-proposal]: ../../specs/publish-proposal/spec.md
+[tasks]: ../../../../tasks.yaml
+[cargo-toml]: ../../../../Cargo.toml
+[agents]: ../../../../AGENTS.md
+[readme]: ../../../../README.md
+[init-rs]: ../../../../src/app/init.rs
+[publish-rs]: ../../../../src/app/publish.rs
+[skill-rs]: ../../../../src/cli/skill.rs
+[skill-topics]: ../../../../src/cli/skill/topics.rs
+[spec-bootstrap]: ../../../specs/bootstrap/spec.md
+[spec-proposal]: ../../../specs/publish-proposal/spec.md
 [ctl-core-repo]: https://github.com/victor-software-house/ctl-core/tree/424fdfabce1d567ab9f730792d9b09aa05c712e3
 [verctl-repo]: https://github.com/victor-software-house/verctl/tree/a30614bd4f9f638ffec9fb9257be40290a3b6139
