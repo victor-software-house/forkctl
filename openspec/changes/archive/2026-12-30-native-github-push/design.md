@@ -57,6 +57,6 @@ Because that branch already exists on the remote, local new-branch hooks never f
 - **Token permissions:** Creating refs, pushing workflow files, and setting `default_branch` require `repo` and `workflow` scopes (classic token) or `Contents: write`, `Workflows: write`, `Pull requests: write`, and `Administration: write` (fine-grained token / App). When `--no-set-default-branch` is passed, `Administration: write` is not needed; a 403 on `set_default_branch` reports the exact missing permission and names `--no-set-default-branch`.
 - **Non-GitHub remotes for `publish --propose`:** Remains rejected with `invalid_request`, matching the existing spec.
 
-[agents]: ../../../AGENTS.md
-[init-rs]: ../../../src/app/init.rs
-[publish-rs]: ../../../src/app/publish.rs
+[agents]: ../../../../AGENTS.md
+[init-rs]: ../../../../src/app/init.rs
+[publish-rs]: ../../../../src/app/publish.rs

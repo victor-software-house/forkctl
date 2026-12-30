@@ -5,7 +5,7 @@ prefix: FRK
 style:
   timezone: "-03:00"
   section_order: [queue, horizon, archive]
-active: null
+active: FRK-043
 queue:
   - id: FRK-043
     title: Ship glibc and musl Linux builds and a signed packslip
@@ -61,22 +61,6 @@ queue:
     blocked_by: []
     acceptance:
       - rust_declarative_tests is true in .copier-answers.yml and mise run lint:patterns passes with zero errors.
-
-  - id: FRK-047
-    title: Replace gh and git push with ctl-git and ctl-forge in init and publish --propose
-    scope: feature
-    outcome: >-
-      forkctl creates downstream branches, sets the default branch, and pushes
-      proposals natively over GitHub REST (2026-03-10) and Smart HTTP without
-      shelling out to gh or triggering local git pre-push hooks.
-    blocked_by: []
-    acceptance:
-      - forkctl init creates missing GitHub downstream branches via REST or Smart HTTP and sets the default branch.
-      - forkctl publish --propose pushes with exact lease over Smart HTTP and manages draft PRs natively with zero gh binary calls.
-      - Missing GitHub auth fails closed with a pre-filled token setup URL and supports an optional token command.
-    plan: openspec/changes/native-github-push/proposal.md
-    notes:
-      - Depends on ctl-core CTC-096 releasing ctl-git and ctl-forge.
 horizon:
   - id: FRK-009
     title: Install StGit without compiling it
@@ -115,6 +99,21 @@ horizon:
     kind: deferred
     open: The operator decides when every downstream manifest has run forkctl upgrade.
 archive:
+  - id: FRK-047
+    title: Replace gh and git push with ctl-git and ctl-forge in init and publish --propose
+    scope: feature
+    outcome: >-
+      forkctl creates downstream branches, sets the default branch, and pushes
+      proposals natively over GitHub REST (2026-03-10) and Smart HTTP without
+      shelling out to gh or triggering local git pre-push hooks.
+    plan: openspec/changes/archive/2026-12-30-native-github-push/proposal.md
+    notes:
+      - Depends on ctl-core CTC-096 releasing ctl-git and ctl-forge.
+    completed: 2026-12-30T03:37:55
+    evidence:
+      - openspec/changes/archive/2026-12-30-native-github-push/
+    disposition: completed
+
   - id: FRK-042
     title: Build on ctl-core 0.8 and take a command from an input document
     scope: >-

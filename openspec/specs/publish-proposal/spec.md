@@ -23,29 +23,19 @@ the tree of `HEAD`.
 
 ### Requirement: Repeated proposals update the branch in place
 
-A later `publish --propose` SHALL replace the existing proposal branch with a
-new proposal commit of the same shape. It SHALL push with
-`--force-with-lease` on the proposal ref, expecting the proposal tip it read
-from the remote immediately before the push, or expecting the ref to be absent
-when it read none.
+A later `publish --propose` SHALL replace the existing proposal branch with a new net-tree commit pushed over Smart HTTP `git-receive-pack` via `ctl-git`, without invoking local `git push`.
+It SHALL pass `Lease::ExpectOid(tip)` for the remote tip read immediately before the push, or `Lease::ExpectAbsent` when none existed.
 
 #### Scenario: Second proposal after the stack changed
 
-- **WHEN** `origin` already has `refs/heads/forkctl/proposal/main` from an
-  earlier `forkctl publish --propose`
-- **AND** the stack changed and the operator runs `forkctl publish --propose`
-  again
-- **THEN** the command succeeds
-- **AND** `refs/heads/forkctl/proposal/main` on `origin` points at a new commit
-  whose parent is the tip of `origin/main` and whose tree equals
-  `HEAD^{tree}`
+- **WHEN** `origin` already has `refs/heads/forkctl/proposal/main` and the operator runs `forkctl publish --propose` with `GITHUB_TOKEN` set
+- **THEN** `publish --propose` pushes the new commit over Smart HTTP with `Lease::ExpectOid` and never invokes `git push`
+- **AND** `refs/heads/forkctl/proposal/main` points at a commit whose parent is the downstream tip and whose tree equals `HEAD^{tree}`
 
 #### Scenario: Proposal branch moved between read and push
 
-- **WHEN** another writer moves `refs/heads/forkctl/proposal/main` on `origin`
-  after forkctl read it and before forkctl pushed
-- **THEN** `forkctl publish --propose` fails and leaves the other writer's
-  commit on `origin`
+- **WHEN** another writer moves `refs/heads/forkctl/proposal/main` after ref discovery and before push
+- **THEN** `forkctl publish --propose` fails with `remote_advanced` and leaves the other writer's commit on `origin`
 
 ### Requirement: Promotion checks the proposal it promotes
 
@@ -60,91 +50,76 @@ when it read none.
 
 ### Requirement: Proposal pull requests target the downstream repository
 
-Every `gh` call made by `publish --propose` SHALL pass `--repo` with the host,
-owner, and name parsed from the configured URL of the downstream remote. When
-that URL is not an `https://`, `http://`, `ssh://`, or scp-style URL with an
-owner and a repository name, `publish --propose` SHALL fail before it pushes.
-The host SHALL carry no port, and the error SHALL carry no user information
-from the URL.
+Every GitHub REST (`X-GitHub-Api-Version: 2026-03-10`) and Smart HTTP call made by `publish --propose` SHALL target the host, owner, and name parsed via `ctl-git`, and the host SHALL be `github.com` or an explicitly configured GitHub Enterprise host (`FORKCTL_GITHUB_HOST`).
+Unrecognized URLs or unlisted hosts SHALL fail with `invalid_request` before resolving a token or pushing, with no port or credentials in the error.
 
 #### Scenario: Fork clone with an upstream remote
 
-- **WHEN** `origin` is `git@github.com:example/downstream.git`, the clone also
-  has a remote named `upstream`, and the operator runs
-  `forkctl publish --propose`
-- **THEN** every `gh` invocation includes `--repo github.com/example/downstream`
+- **WHEN** `origin` is `git@github.com:example/downstream.git`, the clone also has `upstream`, and `GITHUB_TOKEN` is set
+- **THEN** `publish --propose` sends REST and Smart HTTP requests to `example/downstream` on `github.com` and never invokes `gh`
+
+#### Scenario: Unlisted host fails before token resolution
+
+- **WHEN** `origin` is `https://attacker.example.com/example/downstream.git` and `FORKCTL_GITHUB_HOST` does not list `attacker.example.com`
+- **THEN** `publish --propose` fails with `invalid_request` before resolving a token or sending any HTTP request
 
 #### Scenario: Local path remote
 
-- **WHEN** the downstream remote URL is a local path such as `/srv/git/fork.git`
-- **THEN** `forkctl publish --propose` fails with `invalid_request`
-- **AND** the remote has no `refs/heads/forkctl/proposal/main`
+- **WHEN** the downstream remote URL is `/srv/git/fork.git`
+- **THEN** `forkctl publish --propose` fails with `invalid_request` and pushes nothing
 
 #### Scenario: Remote URL with a token
 
-- **WHEN** the downstream remote URL is
-  `https://user:token@gitlab.example.com/group/sub/repo.git`
-- **THEN** `forkctl publish --propose` fails with `invalid_request`
-- **AND** the error message contains `https://gitlab.example.com/group/sub/repo.git`
-  and not `token`
+- **WHEN** the downstream remote URL is `https://user:token@gitlab.example.com/group/sub/repo.git`
+- **THEN** `forkctl publish --propose` fails with `invalid_request` containing `https://gitlab.example.com/group/sub/repo.git` and not `token`
 
 ### Requirement: Pull-request access is checked before the push
 
-`publish --propose` SHALL look up the open pull request from the proposal
-branch into the downstream branch before it pushes. When `gh` is missing or the
-lookup fails, the command SHALL fail with `subprocess_failed`, carry the `gh`
-stderr, and push nothing.
+`publish --propose` SHALL resolve its GitHub token (`GITHUB_TOKEN`, `GH_TOKEN`, or `FORKCTL_GITHUB_TOKEN_CMD`) and call `GitHubClient::find_open_pr` before pushing.
+Missing auth SHALL fail with `github_auth_missing` carrying a pre-filled token creation URL; API failure SHALL fail with `github_api_failed` and push nothing.
+
+#### Scenario: Missing token fails before push
+
+- **WHEN** neither `GITHUB_TOKEN`, `GH_TOKEN`, nor `FORKCTL_GITHUB_TOKEN_CMD` is set
+- **THEN** `forkctl --format json publish --propose` fails with `github_auth_missing` containing `https://github.com/settings/tokens/new?`
+- **AND** the remote proposal branch is unchanged
 
 #### Scenario: gh cannot see the repository
 
-- **WHEN** `gh pr list --repo github.com/example/downstream` exits non-zero with
-  `HTTP 404: Not Found`
-- **THEN** `forkctl publish --propose` exits non-zero with `subprocess_failed`
-- **AND** the error message contains `HTTP 404: Not Found`
+- **WHEN** `GET /repos/example/downstream/pulls` returns HTTP 404 Not Found for the resolved token
+- **THEN** `forkctl publish --propose` exits non-zero with `github_api_failed`
 - **AND** the remote proposal branch is unchanged
 
 #### Scenario: gh is not installed
 
-- **WHEN** `PATH` holds `git` and `stg` but no `gh`
-- **THEN** `forkctl publish --propose` exits non-zero with `subprocess_failed`
-- **AND** the remote has no `refs/heads/forkctl/proposal/main`
+- **WHEN** `PATH` holds `git` and `stg` with no `gh` binary, and `GITHUB_TOKEN` is set
+- **THEN** `forkctl publish --propose` succeeds via native GitHub REST and Smart HTTP without invoking `gh`
 
 ### Requirement: A pull-request failure after the push is an error
 
-When creating or editing the pull request fails after the proposal branch was
-pushed, `publish --propose` SHALL exit non-zero with `subprocess_failed`. The
-message SHALL name the pushed proposal branch and include the `gh` stderr, and
-the error SHALL be retryable and suggest `forkctl publish --propose`.
+When creating or updating the pull request fails after the proposal branch was pushed, `publish --propose` SHALL fail with `github_api_failed` and `retryable: true`.
+The message SHALL name the pushed proposal branch, include the API status and redacted body, and suggest `forkctl publish --propose`.
 
 #### Scenario: Create fails after the push
 
-- **WHEN** no pull request is open and `gh pr create` exits non-zero
-- **THEN** `forkctl --format json publish --propose` exits non-zero
-- **AND** the JSON error has code `subprocess_failed` and
-  `retryable: true`
+- **WHEN** no pull request is open and `POST /repos/example/downstream/pulls` returns HTTP 422
+- **THEN** `forkctl --format json publish --propose` exits non-zero with code `github_api_failed` and `retryable: true`
 - **AND** its message names `forkctl/proposal/main` as pushed
 
 ### Requirement: An open proposal pull request is reused
 
-When a pull request from the proposal branch of the downstream repository into
-the downstream branch is open, `publish --propose` SHALL update its title and
-body. A pull request from a branch of the same name in another repository SHALL
-not be reused. Forkctl SHALL create no other pull request and SHALL report the
-reused pull request's URL as `proposal_url`.
+When `find_open_pr` finds an open same-repository pull request from `forkctl/proposal/<branch>` into `<branch>`, `publish --propose` SHALL call `PATCH /repos/{owner}/{repo}/pulls/{number}` and never `POST /pulls`.
+Pull requests from another repository SHALL be ignored, and `result.proposal_url` SHALL report the pull request URL.
 
 #### Scenario: Second proposal with an open pull request
 
-- **WHEN** a pull request from `forkctl/proposal/main` into `main` is open and
-  the operator runs `forkctl --format json publish --propose`
-- **THEN** forkctl runs `gh pr edit` on that pull request and never
-  `gh pr create`
-- **AND** `result.proposal_url` is that pull request's URL
+- **WHEN** an open same-repository pull request from `forkctl/proposal/main` into `main` exists
+- **THEN** `publish --propose` updates it with `PATCH` and reports its URL in `result.proposal_url`
 
 #### Scenario: Same branch name in another repository
 
-- **WHEN** the only open pull request with head `forkctl/proposal/main` comes from
-  another repository
-- **THEN** `forkctl publish --propose` runs `gh pr create` for its own branch
+- **WHEN** the only open pull request with head `forkctl/proposal/main` comes from another repository
+- **THEN** `forkctl publish --propose` creates a new draft pull request via `POST /pulls` for its own branch
 
 ### Requirement: The pull request describes the candidate
 
@@ -158,21 +133,19 @@ selector and commit, each patch with its layer and purpose, and the command
 
 - **WHEN** the stack has the source patch `source-change` and the operator runs
   `forkctl publish --propose` with no open pull request
-- **THEN** `gh pr create` receives `--draft`
+- **THEN** `POST /repos/{owner}/{repo}/pulls` receives `draft: true`
 - **AND** the title starts with `forkctl: propose main at` and a space
 - **AND** the body contains `source-change` and
   `mise run fork publish --promote`
 
 ### Requirement: Planning makes no pull-request calls
 
-`publish --propose -n` SHALL plan without running `gh`.
+`publish --propose -n` SHALL plan without resolving a GitHub token, making any GitHub REST request, or pushing over Smart HTTP. Read-only Git ref discovery of the downstream remote is allowed.
 
 #### Scenario: Dry run
 
-- **WHEN** the operator runs `forkctl publish --propose -n` with a `gh` on `PATH`
-  that records every invocation
-- **THEN** the command succeeds and prints the plan
-- **AND** `gh` recorded no invocation
+- **WHEN** the operator runs `forkctl publish --propose -n` with `GITHUB_TOKEN`, `GH_TOKEN`, and `FORKCTL_GITHUB_TOKEN_CMD` unset
+- **THEN** the command succeeds and prints the plan without making any GitHub REST request, Smart HTTP push, or subprocess pull-request call
 
 ### Requirement: The local proposal ref follows the remote
 

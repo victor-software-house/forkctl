@@ -28,11 +28,11 @@ Compile, format, lint, and test commands run on the build host.
 - [x] 4.1 Update [AGENTS.md][agents], [README.md][readme], [src/cli/skill.rs][skill-rs], and [src/cli/skill/topics.rs][skill-topics] to remove `gh` requirements and document `GITHUB_TOKEN`, `GH_TOKEN`, `FORKCTL_GITHUB_TOKEN_CMD`, `FORKCTL_GITHUB_HOST`, and `--no-set-default-branch`, update snapshots if changed, and add a `.changeset/` fragment.
   Verify: `mise run verify`, `mise run test:isolated`, `mise run q check`, and `openspec validate native-github-push --strict` pass.
 
-[tasks]: ../../../tasks.yaml
-[cargo-toml]: ../../../Cargo.toml
-[agents]: ../../../AGENTS.md
-[readme]: ../../../README.md
-[init-rs]: ../../../src/app/init.rs
-[publish-rs]: ../../../src/app/publish.rs
-[skill-rs]: ../../../src/cli/skill.rs
-[skill-topics]: ../../../src/cli/skill/topics.rs
+[tasks]: ../../../../tasks.yaml
+[cargo-toml]: ../../../../Cargo.toml
+[agents]: ../../../../AGENTS.md
+[readme]: ../../../../README.md
+[init-rs]: ../../../../src/app/init.rs
+[publish-rs]: ../../../../src/app/publish.rs
+[skill-rs]: ../../../../src/cli/skill.rs
+[skill-topics]: ../../../../src/cli/skill/topics.rs
