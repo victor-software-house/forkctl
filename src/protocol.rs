@@ -213,12 +213,9 @@ pub(crate) struct Notice {
     pub details: NoticeDetails,
 }
 
-#[derive(Debug, Clone, Copy, JsonSchema, Serialize)]
+#[derive(Debug, Clone, Copy, EnumStr, JsonSchema, Serialize)]
+#[bok(rename_all = "PascalCase")]
 #[serde(rename_all = "snake_case")]
-#[expect(
-    dead_code,
-    reason = "protocol schema variants serialized for downstream consumers"
-)]
 pub(crate) enum NoticeCode {
     UpstreamPatchDropped,
     ActivePatchRetained,

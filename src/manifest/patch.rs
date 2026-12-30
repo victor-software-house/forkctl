@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use anyhow::{Result, ensure};
+use bok::EnumStr;
 use clap::{Args, ValueEnum};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -8,7 +9,10 @@ use serde::{Deserialize, Serialize};
 use super::{scope_matches, valid_metadata, valid_patch_name, validate_scope};
 use crate::cli::{parse_check, parse_trailer};
 
-#[derive(Debug, Clone, Copy, Deserialize, Eq, JsonSchema, PartialEq, Serialize, ValueEnum)]
+#[derive(
+    Debug, Clone, Copy, Deserialize, EnumStr, Eq, JsonSchema, PartialEq, Serialize, ValueEnum,
+)]
+#[bok(rename_all = "lowercase")]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum PatchLayer {
     Source,

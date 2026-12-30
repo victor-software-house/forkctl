@@ -1,6 +1,5 @@
 ---
 source: tests/it/surface.rs
-assertion_line: 87
 expression: __ctl_rendered
 ---
 ---
@@ -12,8 +11,6 @@ allowed-tools: Bash(forkctl:*)
 ---
 
 # forkctl
-
-Operate forkctl audited Git/StGit downstream patch stacks: inspect status, create/select/edit/refresh/finish patches, run staged or repository checks, recover interrupted operations, rebase onto upstream, and publish under an exact lease. Use when a repository has a forkctl manifest, FORKCTL_MANIFEST, generated patch exports/ledger, or the user mentions forkctl, downstream patches, StGit fork maintenance, rebase recovery, or atomic fork publication.
 
 ## Core rules
 
