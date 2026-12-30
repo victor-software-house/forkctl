@@ -41,12 +41,25 @@ It SHALL pass `Lease::ExpectOid(tip)` for the remote tip read immediately before
 
 `publish --promote` SHALL refuse a proposal whose tree differs from
 `HEAD^{tree}` or whose parent differs from the current downstream tip.
+When the proposal matches, `publish --promote` SHALL honor the manifest's
+configured `downstream.publish` mode: `append` publishes a fast-forward append
+bridge without force-pushing, while `rewrite` and `propose` rewrite the
+downstream branch.
 
 #### Scenario: Promote after an in-place update
 
 - **WHEN** the operator ran `forkctl publish --propose` twice and then runs
   `forkctl publish --promote` on the same `HEAD`
 - **THEN** `origin/main` equals `HEAD`
+
+#### Scenario: Promote in append mode
+
+- **WHEN** `downstream.publish` is `append`, the operator ran
+  `forkctl publish --propose`, and then runs `forkctl publish --promote` on a
+  remote that rejects non-fast-forward updates
+- **THEN** `publish --promote` succeeds with mode `append` and `fast_forward: true`
+- **AND** the previous `origin/main` tip is an ancestor of the new `origin/main`
+- **AND** `origin/main^{tree}` equals `HEAD^{tree}`
 
 ### Requirement: Proposal pull requests target the downstream repository
 

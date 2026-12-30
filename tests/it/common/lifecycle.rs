@@ -1,4 +1,10 @@
-use std::{env, fs, path::Path, process::Output};
+use std::{
+    env,
+    fs::{self, Permissions},
+    os::unix::fs::PermissionsExt as _,
+    path::Path,
+    process::Output,
+};
 
 use indoc::{formatdoc, indoc};
 
@@ -257,6 +263,36 @@ pub(crate) fn remote_proposal_tip(fixture: &Fixture) -> Option<String> {
         .split_whitespace()
         .next()
         .map(str::to_owned)
+}
+
+/// Installs a `pre-receive` hook on the fixture's bare `downstream.git` remote
+/// that rejects non-fast-forward updates to `refs/heads/main`, mirroring a
+/// non-force-push branch protection rule.
+pub(crate) fn install_reject_non_fast_forward_hook(fixture: &Fixture) {
+    let hook_path = fixture
+        .repo
+        .parent()
+        .unwrap()
+        .join("downstream.git/hooks/pre-receive");
+    if let Some(parent) = hook_path.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
+    fs::write(
+        &hook_path,
+        indoc! {r#"
+            #!/bin/sh
+            while read oldrev newrev refname; do
+              if [ "$refname" = "refs/heads/main" ] && [ "$oldrev" != "0000000000000000000000000000000000000000" ]; then
+                if ! git merge-base --is-ancestor "$oldrev" "$newrev"; then
+                  echo "GH013: Cannot force-push to this branch" >&2
+                  exit 1
+                fi
+              fi
+            done
+        "#},
+    )
+    .unwrap();
+    fs::set_permissions(&hook_path, Permissions::from_mode(0o755)).unwrap();
 }
 
 /// Loopback GitHub REST + Smart HTTP test harness backed by the fixture's bare
