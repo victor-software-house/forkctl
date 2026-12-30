@@ -1,3 +1,5 @@
+mod promote;
+
 use ctl_core::git::{Lease, RemoteRepo, gix::ObjectId};
 
 use super::{
@@ -335,66 +337,6 @@ impl App {
             ["config", "--get", &format!("remote.{remote}.url")],
         )?;
         github::require_allowed_remote(remote, &url, allowed_host, context)
-    }
-
-    fn publish_promote(&self, args: &PublishArgs, mode: ExecutionMode) -> Result<CommandResult> {
-        let publication = self.preflight_publication(PublishMode::Rewrite)?;
-        let (proposal_branch, review) = match args.proposal.as_deref() {
-            Some(url) if url.contains("://") => {
-                let github_options = GitHubOptions {
-                    token_cmd: args.github_token_cmd.as_deref(),
-                    host: args.github_host.as_deref(),
-                };
-                self.proposal_pr_head(url, github_options)?
-            }
-            proposal => {
-                let proposal_branch = proposal
-                    .map(ToOwned::to_owned)
-                    .unwrap_or(self.proposal_branch()?);
-                let review = capture(
-                    &self.repo,
-                    "git",
-                    ["rev-parse", &format!("{proposal_branch}^{{commit}}")],
-                )
-                .or_else(|_| {
-                    capture(
-                        &self.repo,
-                        "git",
-                        [
-                            "rev-parse",
-                            &format!(
-                                "refs/remotes/{}/{proposal_branch}",
-                                self.manifest()?.downstream.remote
-                            ),
-                        ],
-                    )
-                })?;
-                (proposal_branch, review)
-            }
-        };
-        let review_tree = capture(
-            &self.repo,
-            "git",
-            ["rev-parse", &format!("{review}^{{tree}}")],
-        )?;
-        let head_tree = capture(&self.repo, "git", ["rev-parse", "HEAD^{tree}"])?;
-        if review_tree != head_tree {
-            return Err(AppError::internal_message(format!(
-                "proposal {proposal_branch} tree {review_tree} does not match HEAD {head_tree}; check out the candidate stack first"
-            )));
-        }
-        let parent = capture(&self.repo, "git", ["rev-parse", &format!("{review}^")])?;
-        if parent == publication.result.expected_lease {
-            self.publish_rewrite(mode)
-        } else {
-            Err(DomainError::remote_advanced(
-                self.manifest()?.downstream.remote.clone(),
-                self.downstream_ref()?,
-                parent,
-                publication.result.expected_lease,
-            )
-            .into())
-        }
     }
 
     /// The head branch and commit of a proposal pull request in the

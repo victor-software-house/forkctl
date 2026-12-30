@@ -11,10 +11,11 @@ use crate::common::{
     github_mock::RecordedCall,
     json_output,
     lifecycle::{
-        PROPOSAL_REF, PROPOSAL_URL, change_source_patch, create_source_patch, proposal_fixture,
-        remote_proposal_tip, tag_off_branch_release, write_repo_file,
+        PROPOSAL_REF, PROPOSAL_URL, advance_upstream, change_source_patch, create_source_patch,
+        install_reject_non_fast_forward_hook, proposal_fixture, remote_proposal_tip,
+        tag_off_branch_release, write_repo_file,
     },
-    sha_snapshot_settings, snapshot_settings,
+    sha_snapshot_settings, snapshot_settings, stg_top_commit,
 };
 
 #[test]
@@ -83,6 +84,169 @@ fn publish_propose_updates_the_open_proposal_then_promotes() {
         git_capture(&fixture.repo, ["rev-parse", "origin/main"]),
         git_capture(&fixture.repo, ["rev-parse", "HEAD"])
     );
+}
+
+#[test]
+fn publish_promote_honors_manifest_append_mode_without_force_push() {
+    let (fixture, harness) = proposal_fixture();
+    fixture.forkctl_ok(&["contract", "edit", "--publish-mode", "append"]);
+    fixture.forkctl_ok(&["publish", "--append"]);
+    let first = git_capture(&fixture.repo, ["rev-parse", "origin/main"]);
+
+    // Modify the patch so the stack diverges from `origin/main` (a rewrite
+    // would require a force-push).
+    change_source_patch(&fixture, "promoted via append\n");
+
+    // Reject non-fast-forward updates on the downstream branch to mirror
+    // GitHub's non-force-push branch protection (GH013).
+    install_reject_non_fast_forward_hook(&fixture);
+
+    let proposed = harness.forkctl(&fixture, &["--format", "json", "publish", "--propose"]);
+    assert!(
+        proposed.status.success(),
+        "propose failed: {}",
+        String::from_utf8_lossy(&proposed.stdout)
+    );
+    let review = json_output(&proposed)["result"]["head"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let planned = fixture.forkctl_ok(&["--format", "json", "publish", "--promote", "-n"]);
+    let planned: serde_json::Value = serde_json::from_str(&planned).unwrap();
+    assert_eq!(planned["mode"], "plan");
+    let updates = planned["result"]["ref_updates"].as_array().unwrap();
+    assert!(
+        !updates
+            .iter()
+            .any(|u| u.as_str().is_some_and(|s| s.contains("recovery tag"))),
+        "append promote plan must not create overwrite recovery tags: {planned}"
+    );
+
+    let promoted = fixture.forkctl_ok(&["--format", "json", "publish", "--promote"]);
+    let promoted: serde_json::Value = serde_json::from_str(&promoted).unwrap();
+    assert_eq!(promoted["result"]["mode"], "append");
+    assert_eq!(promoted["result"]["fast_forward"], true);
+    assert_eq!(
+        promoted["result"]["recovery_tags"]
+            .as_array()
+            .unwrap()
+            .as_slice(),
+        <&[serde_json::Value]>::default()
+    );
+
+    let second = git_capture(&fixture.repo, ["rev-parse", "origin/main"]);
+    assert_ne!(first, second);
+    git_ok(
+        &fixture.repo,
+        ["merge-base", "--is-ancestor", &first, &second],
+    );
+    assert_eq!(
+        git_capture_dynamic(&fixture.repo, &["rev-parse", &format!("{second}^{{tree}}")]),
+        git_capture_dynamic(&fixture.repo, &["rev-parse", "HEAD^{tree}"])
+    );
+    assert_eq!(
+        git_capture_dynamic(&fixture.repo, &["rev-parse", &format!("{review}^{{tree}}")]),
+        git_capture_dynamic(&fixture.repo, &["rev-parse", "HEAD^{tree}"])
+    );
+    assert_eq!(
+        git_capture(&fixture.repo, ["rev-parse", "HEAD"]),
+        stg_top_commit(&fixture.repo)
+    );
+}
+
+#[test]
+fn publish_promote_normalizes_append_bridge_and_checks_remote_fallback() {
+    let (fixture, harness) = proposal_fixture();
+    fixture.forkctl_ok(&["contract", "edit", "--publish-mode", "append"]);
+    fixture.forkctl_ok(&["publish", "--append"]);
+    let first = git_capture(&fixture.repo, ["rev-parse", "origin/main"]);
+
+    advance_upstream(&fixture.repo, "upstream v2\n");
+    fixture.forkctl_ok(&["rebase", "--onto", "refs/heads/main"]);
+    let stack_tip = stg_top_commit(&fixture.repo);
+
+    install_reject_non_fast_forward_hook(&fixture);
+
+    let proposed = harness.forkctl(&fixture, &["--format", "json", "publish", "--propose"]);
+    assert!(
+        proposed.status.success(),
+        "propose failed: {}",
+        String::from_utf8_lossy(&proposed.stdout)
+    );
+    let review = json_output(&proposed)["result"]["head"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Remove the local proposal branch so promote resolves through the
+    // remote-tracking ref instead.
+    git_ok(&fixture.repo, ["update-ref", "-d", PROPOSAL_REF]);
+    git_ok(
+        &fixture.repo,
+        [
+            "fetch",
+            "--quiet",
+            "origin",
+            "+refs/heads/forkctl/proposal/main:refs/remotes/origin/forkctl/proposal/main",
+        ],
+    );
+
+    let mismatch = fixture.forkctl(&[
+        "--format",
+        "json",
+        "publish",
+        "--promote",
+        "--proposal",
+        "origin/main",
+    ]);
+    assert!(!mismatch.status.success());
+    assert!(
+        json_output(&mismatch)["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("does not match HEAD")
+    );
+
+    // Leave HEAD on an interrupted append bridge commit above the pending
+    // rebase operation's stack tip; promote must normalize before preflight.
+    let short = &first[..first.len().min(12)];
+    git_ok_dynamic(
+        &fixture.repo,
+        &[
+            "merge",
+            "-s",
+            "ours",
+            "--no-ff",
+            "-m",
+            &format!("forkctl: keep published history {short}"),
+            &first,
+        ],
+    );
+    assert_ne!(git_capture(&fixture.repo, ["rev-parse", "HEAD"]), stack_tip);
+
+    let promoted = fixture.forkctl_ok(&["--format", "json", "publish", "--promote"]);
+    let promoted: serde_json::Value = serde_json::from_str(&promoted).unwrap();
+    assert_eq!(promoted["result"]["mode"], "append");
+    assert_eq!(promoted["result"]["fast_forward"], true);
+    assert_eq!(git_capture(&fixture.repo, ["rev-parse", "HEAD"]), stack_tip);
+
+    let second = git_capture(&fixture.repo, ["rev-parse", "origin/main"]);
+    assert_ne!(first, second);
+    git_ok(
+        &fixture.repo,
+        ["merge-base", "--is-ancestor", &first, &second],
+    );
+    assert_eq!(
+        git_capture_dynamic(&fixture.repo, &["rev-parse", &format!("{second}^{{tree}}")]),
+        git_capture_dynamic(&fixture.repo, &["rev-parse", &format!("{review}^{{tree}}")])
+    );
+
+    // Re-promoting the old proposal whose parent is `first` now fails because
+    // `origin/main` advanced to `second`.
+    let stale = fixture.forkctl(&["--format", "json", "publish", "--promote"]);
+    assert!(!stale.status.success());
+    assert_eq!(json_output(&stale)["error"]["code"], "remote_advanced");
 }
 
 #[test]
