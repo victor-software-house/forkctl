@@ -1,3 +1,4 @@
+use bok::EnumStr;
 use clap::{ArgGroup, Args, ValueEnum, ValueHint};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -111,7 +112,10 @@ impl InitArgs {
     }
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, Eq, JsonSchema, PartialEq, Serialize, ValueEnum)]
+#[derive(
+    Debug, Clone, Copy, Deserialize, EnumStr, Eq, JsonSchema, PartialEq, Serialize, ValueEnum,
+)]
+#[bok(rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum CheckScope {
     Repository,

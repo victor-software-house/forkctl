@@ -154,7 +154,7 @@ fn present_response(response: &ApiResponse, update_notice: Option<&str>) -> Docu
             }
             (present_result(&outcome.result))
             @for notice in &outcome.notices {
-                notice(warning, format!("{:?}", notice.code)) { (notice.message.as_str()) }
+                notice(warning, notice.code.as_str()) { (notice.message.as_str()) }
             }
             @if let Some(message) = update_notice {
                 notice(warning) { (message) }
@@ -386,7 +386,7 @@ fn present_check(result: &CheckResult) -> Document {
     doc! {
         notice(success) { "check passed" }
         fields {
-            "scope" => format!("{:?}", result.scope).to_lowercase(),
+            "scope" => result.scope.as_str(),
             "patch" => result.patch.as_deref().unwrap_or("repository"),
             "checked paths" => display_list(&result.checked_paths),
             "canonical" => result.canonical_base.as_deref().unwrap_or("n/a"),
@@ -413,7 +413,7 @@ fn present_patch_rows(patches: &[PatchSummary]) -> Document {
                     row {
                         patch.state.as_str(),
                         patch.name.as_str(),
-                        format!("{:?}", patch.layer).to_lowercase(),
+                        patch.layer.as_str(),
                         patch.commit.as_deref().unwrap_or("draft"),
                         if patch.active { "yes" } else { "" },
                     }
@@ -433,7 +433,7 @@ fn present_patch_show(result: &PatchShowResult) -> Document {
     doc! {
         fields {
             "patch" => result.patch.name.as_str(),
-            "layer" => format!("{:?}", result.patch.layer).to_lowercase(),
+            "layer" => result.patch.layer.as_str(),
             "purpose" => result.patch.purpose.as_str(),
             "upstream status" => result.patch.upstream_status.as_str(),
             "drop when" => result.patch.drop_when.as_str(),
