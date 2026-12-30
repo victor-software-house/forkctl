@@ -1,5 +1,9 @@
 # Changelog
 
+## forkctl [0.1.12](https://github.com/victor-software-house/forkctl/compare/v0.1.11...v0.1.12) - 2026-12-30
+
+- Honor the manifest's `downstream.publish` mode during `publish --promote` so `append` repositories promote proposals via a fast-forward append bridge instead of force-pushing ([#247](https://github.com/victor-software-house/forkctl/pull/247)).
+
 ## forkctl [0.1.11](https://github.com/victor-software-house/forkctl/compare/v0.1.10...v0.1.11) - 2026-12-30
 
 - Upgrade `ctl-core` to `0.9.0-rc.31` so `forkctl skill` omits the repeated description below the heading ([#244](https://github.com/victor-software-house/forkctl/pull/244)).
