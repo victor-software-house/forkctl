@@ -91,11 +91,28 @@ Pull requests from another repository SHALL be ignored, and `result.proposal_url
 - **WHEN** the only open pull request with head `forkctl/proposal/main` comes from another repository
 - **THEN** `forkctl publish --propose` creates a new draft pull request via `POST /pulls` for its own branch
 
+### Requirement: The pull request describes the candidate
+
+A created or updated proposal pull request SHALL be a draft. Its title SHALL
+name the downstream branch and the short candidate commit. Its body SHALL list
+the candidate commit, the downstream tip it replaces, the upstream base
+selector and commit, each patch with its layer and purpose, and the command
+`mise run fork publish --promote`.
+
+#### Scenario: New pull request text
+
+- **WHEN** the stack has the source patch `source-change` and the operator runs
+  `forkctl publish --propose` with no open pull request
+- **THEN** `POST /repos/{owner}/{repo}/pulls` receives `draft: true`
+- **AND** the title starts with `forkctl: propose main at` and a space
+- **AND** the body contains `source-change` and
+  `mise run fork publish --promote`
+
 ### Requirement: Planning makes no pull-request calls
 
-`publish --propose -n` SHALL plan without resolving a GitHub token and without making any HTTP or Smart HTTP request.
+`publish --propose -n` SHALL plan without resolving a GitHub token, making any GitHub REST request, or pushing over Smart HTTP. Read-only Git ref discovery of the downstream remote is allowed.
 
 #### Scenario: Dry run
 
 - **WHEN** the operator runs `forkctl publish --propose -n` with `GITHUB_TOKEN`, `GH_TOKEN`, and `FORKCTL_GITHUB_TOKEN_CMD` unset
-- **THEN** the command succeeds and prints the plan without making any network or subprocess pull-request calls
+- **THEN** the command succeeds and prints the plan without making any GitHub REST request, Smart HTTP push, or subprocess pull-request call

@@ -133,19 +133,19 @@ selector and commit, each patch with its layer and purpose, and the command
 
 - **WHEN** the stack has the source patch `source-change` and the operator runs
   `forkctl publish --propose` with no open pull request
-- **THEN** `gh pr create` receives `--draft`
+- **THEN** `POST /repos/{owner}/{repo}/pulls` receives `draft: true`
 - **AND** the title starts with `forkctl: propose main at` and a space
 - **AND** the body contains `source-change` and
   `mise run fork publish --promote`
 
 ### Requirement: Planning makes no pull-request calls
 
-`publish --propose -n` SHALL plan without resolving a GitHub token and without making any HTTP or Smart HTTP request.
+`publish --propose -n` SHALL plan without resolving a GitHub token, making any GitHub REST request, or pushing over Smart HTTP. Read-only Git ref discovery of the downstream remote is allowed.
 
 #### Scenario: Dry run
 
 - **WHEN** the operator runs `forkctl publish --propose -n` with `GITHUB_TOKEN`, `GH_TOKEN`, and `FORKCTL_GITHUB_TOKEN_CMD` unset
-- **THEN** the command succeeds and prints the plan without making any network or subprocess pull-request calls
+- **THEN** the command succeeds and prints the plan without making any GitHub REST request, Smart HTTP push, or subprocess pull-request call
 
 ### Requirement: The local proposal ref follows the remote
 

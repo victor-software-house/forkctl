@@ -64,7 +64,7 @@ When the branch exists, bootstrap SHALL not push.
 
 - **WHEN** the operator runs `forkctl --format json init ... -n` on a GitHub remote with `GITHUB_TOKEN` unset
 - **THEN** `result.ref_updates` is exactly `["<base> -> origin refs/heads/main (create)"]`
-- **AND** `origin` still has no `refs/heads/main`, no HTTP request is sent, and no token error is raised
+- **AND** `origin` still has no `refs/heads/main`, no GitHub REST request or push is sent, and no token error is raised
 
 ### Requirement: Bootstrap sets downstream tracking
 
