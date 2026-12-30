@@ -1,5 +1,9 @@
 # Changelog
 
+## forkctl [0.1.11](https://github.com/victor-software-house/forkctl/compare/v0.1.10...v0.1.11) - 2026-12-30
+
+- Upgrade `ctl-core` to `0.9.0-rc.31` so `forkctl skill` omits the repeated description below the heading ([#244](https://github.com/victor-software-house/forkctl/pull/244)).
+
 ## forkctl [0.1.10](https://github.com/victor-software-house/forkctl/compare/v0.1.9...v0.1.10) - 2026-12-29
 
 - Upgrade `ctl-core` to `0.9.0-rc.19` ([#237](https://github.com/victor-software-house/forkctl/pull/237)).
